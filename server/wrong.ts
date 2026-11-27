@@ -77,9 +77,11 @@ const KEEP = "Keep everything else exactly as it is.";
 
 /** What each reason asks the engine to change, and what stays. */
 const EDIT: Record<Exclude<WrongKind, "other">, (p: string) => [fix: string, keep: string]> = {
+  // A real test (27 Nov): told to keep the framing, a flat lay seen from straight above kept its
+  // cups lying down, because from there a standing cup cannot be shown. The camera may move.
   physics: (p) => [
-    `Stand the ${p} upright and full on the surface, exactly as it is served; nothing lies on its side, is tilted, poured out or spilled.`,
-    "Keep the background, the colours, the props and the framing as they are.",
+    `Every ${p} stands upright on its base and full, exactly as it is served: none lies on its side, is tilted, poured out or spilled. Where the picture is taken from straight above, lower the camera to a three-quarter view so each one is clearly seen standing.`,
+    "Keep the background, the colours and the props; the framing changes only as far as this needs.",
   ],
   unreal: (p) => [
     "Make this a real photograph: true materials and textures, natural light from one source with matching shadows, and no 3D-render, plastic or airbrushed look anywhere.",

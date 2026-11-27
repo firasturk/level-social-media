@@ -75,7 +75,7 @@ afterEach(() => {
 /** The exact answer for each reason on post 1 (the mango shake), without a note. */
 const EXPECTED: Record<Exclude<WrongKind, "other">, { edit: string; rule: string }> = {
   physics: {
-    edit: "Stand the mango shake upright and full on the surface, exactly as it is served; nothing lies on its side, is tilted, poured out or spilled. Keep the background, the colours, the props and the framing as they are.",
+    edit: "Every mango shake stands upright on its base and full, exactly as it is served: none lies on its side, is tilted, poured out or spilled. Where the picture is taken from straight above, lower the camera to a three-quarter view so each one is clearly seen standing. Keep the background, the colours and the props; the framing changes only as far as this needs.",
     rule: "Cups, glasses and dishes always stand upright and full; never lying, tilted, poured out or spilled. Liquids stay inside their container and nothing floats or balances where it could not.",
   },
   unreal: {
@@ -107,7 +107,8 @@ describe("the words for each reason", () => {
     expect(WRONG_SCOPE).toEqual({ physics: "brand", unreal: "brand", product: "brand", hands: "brand", text: "month", colours: "month", other: "month" });
     for (const kind of WRONG_KINDS) {
       const edit = wrongEdit(kind, "Mango-Shake.jpg", "the straw is bent");
-      expect(edit, kind).toMatch(/Keep [^.]*(as they are|exactly as it is)\.$/);
+      // Every fix ends by saying what stays; a lying product may move the camera as far as standing it up needs.
+      expect(edit, kind).toMatch(/Keep [^.]*(as they are|exactly as it is|only as far as this needs)\.$/);
       expect(edit, kind).toContain("the straw is bent.");
       expect(wrongRule(kind, "the straw is bent"), kind).toMatch(/the straw is bent\.$/);
       // The rule is the same text every time for a kind and a note, however the note was spaced.
@@ -194,7 +195,7 @@ describe("POST /api/studio/posts/wrong", () => {
     const env = await seed();
     const r = await send(env, { batch: "b1", index: 1, kind: "physics", note: "  the cup is on its side  " });
     expect(r.body.edit).toBe(
-      "Stand the mango shake upright and full on the surface, exactly as it is served; nothing lies on its side, is tilted, poured out or spilled. the cup is on its side. Keep the background, the colours, the props and the framing as they are.",
+      "Every mango shake stands upright on its base and full, exactly as it is served: none lies on its side, is tilted, poured out or spilled. Where the picture is taken from straight above, lower the camera to a three-quarter view so each one is clearly seen standing. the cup is on its side. Keep the background, the colours and the props; the framing changes only as far as this needs.",
     );
     expect(r.body.rule).toBe(`${EXPECTED.physics.rule} The team adds: the cup is on its side.`);
     // A note of the full 300 characters is stored whole with its rule.
@@ -207,8 +208,8 @@ describe("POST /api/studio/posts/wrong", () => {
 
   it("uses the post's own product: an offer's first product, 'product' for a camera file or a post without one", async () => {
     const env = await seed();
-    expect((await send(env, { batch: "b1", index: 4, kind: "physics" })).body.edit).toMatch(/^Stand the avocado juice upright and full/);
-    expect((await send(env, { batch: "b1", index: 2, kind: "physics" })).body.edit).toMatch(/^Stand the product upright and full/);
+    expect((await send(env, { batch: "b1", index: 4, kind: "physics" })).body.edit).toMatch(/^Every avocado juice stands upright on its base and full/);
+    expect((await send(env, { batch: "b1", index: 2, kind: "physics" })).body.edit).toMatch(/^Every product stands upright on its base and full/);
     expect((await send(env, { batch: "b1", index: 3, kind: "product" })).body.edit).toMatch(/^Make the product exactly as in its product photo/);
   });
 
