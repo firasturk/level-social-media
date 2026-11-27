@@ -4,14 +4,19 @@
  * rule: employees do not need engines, technical settings or prompt engineering; those controls
  * are the admin's and a member does not see them at all.
  *
- * The same walk runs twice over the same month (three planned posts, a theme with two unread
- * pins, one product photo): Start → Direction → Plan → Studio, once signed in as a member and
- * once as an admin. For the member none of the technical controls may exist anywhere on those
- * screens (not in the text, not in a title, not in a hidden attribute), the side panel has no
- * Output section, and the connection entry of the left menu is text, not a button. For the admin
- * every one of them must be there: the test proves the gate, not an accident of the mock.
- * What a member needs to finish a post stays for both: the planner, "Write the ideas again",
- * "Add posts", "Save the plan, make nothing" and the Make button.
+ * Since the Month screen became the studio for everyone, a member has no way to Start, Direction
+ * or the Plan at all: those are an admin's fallback ("Advanced workflow" in the Month screen's
+ * menu). So the two walks over the same month (three planned posts, a theme with two unread pins,
+ * one product photo) differ:
+ *  - the member walks what a member has: the Month screen, a tile's panel, its menu, the brand kit
+ *    drawer and another page with the left menu. None of the technical controls may exist anywhere
+ *    on them (not in the text, not in a title, not in a hidden attribute), the brand kit has no
+ *    Output section, the menu has no "Advanced workflow", the old screens are not in the page, and
+ *    the connection entry of the left menu is text, not a button;
+ *  - the admin opens "Advanced workflow" and walks Start → Direction → Plan → Studio as before:
+ *    every technical control must be there (the test proves the gate, not an accident of the
+ *    mock), with what finishes a post: the planner, "Write the ideas again", "Add posts", "Save
+ *    the plan, make nothing" and the Make button.
  *
  * No Worker, no D1, no provider is involved: any request outside this server fails the run.
  * Screenshots land in --out (default ./test-results/member).
@@ -242,6 +247,11 @@ async function walk(role) {
   try {
     await page.goto(`${url}/?client=c1&month=2026-12`, { waitUntil: "networkidle" });
     const flow = page.locator(".journey.flow");
+    // The studio opens on the Month screen; the workflow is in its menu, for an admin.
+    await page.locator(".month-screen").waitFor({ state: "visible", timeout: 20000 });
+    out.openedOnMonth = (await flow.count()) === 0;
+    await page.locator(".month-screen .m-more .m-pill").click();
+    await page.locator(".m-more .m-pop-list button", { hasText: "Advanced workflow" }).click();
     await flow.waitFor({ state: "visible", timeout: 20000 });
 
     // 1 · Start: the month has a plan, shown as the saved plan.
@@ -320,7 +330,79 @@ async function walk(role) {
   return out;
 }
 
-const member = await walk("member");
+/** What a member has: the Month screen, a tile's panel, the menu, the brand kit drawer, and a page with the left menu. */
+async function walkMember() {
+  ROLE = "member";
+  const say = (m) => errors.push(`[member] ${m}`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => say(`page error: ${String(e)}`));
+  page.on("console", (m) => m.type() === "error" && !/favicon|404|Failed to load resource/i.test(m.text()) && say(`console error: ${m.text()}`));
+  page.on("request", (r) => {
+    const u = r.url();
+    if (!ALLOWED.some((a) => u.startsWith(a))) outside.push(u);
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("lsm-client", "c1");
+      localStorage.setItem("lsm-menu", "open");
+    } catch {
+      /* storage blocked */
+    }
+  });
+  const screens = {};
+  const capture = async (name) => {
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: join(outDir, `member-${name}.png`) });
+    screens[name] = { html: await page.content(), text: await page.locator("body").innerText() };
+  };
+  const out = { role: "member", screens, seen: {} };
+  try {
+    await page.goto(`${url}/?client=c1&month=2026-12`, { waitUntil: "networkidle" });
+    await page.locator(".month-screen").waitFor({ state: "visible", timeout: 20000 });
+    await page.locator(".m-grid .m-tile[data-post]").first().waitFor({ state: "visible", timeout: 20000 });
+    out.tiles = await page.locator(".m-grid .m-tile[data-post]").count();
+    await capture("1-month");
+    await page.locator(".m-grid .m-tile[data-post]").first().click();
+    await page.locator(".m-panel").waitFor({ state: "visible", timeout: 10000 });
+    await capture("2-tile");
+    await page.keyboard.press("Escape");
+    await page.locator(".m-more .m-pill").click();
+    out.menu = (await page.locator(".m-more .m-pop-list button:visible").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    await capture("3-menu");
+    await page.locator(".m-more .m-pop-list button", { hasText: "Brand kit" }).click();
+    await page.locator(".m-drawer .brand-panel").waitFor({ state: "visible", timeout: 20000 });
+    out.outputSection = await page.locator('.bp-section[data-kit="output"]').count();
+    await capture("4-brand-kit");
+    await page.keyboard.press("Escape");
+    out.oldScreens = (await page.locator(".journey.flow").count()) + (await page.locator(".studio-board").count()) + (await page.locator(".studio-rail").count());
+    // Another page of the studio keeps the left menu: its connection entry is text for a member.
+    await page.locator(".m-more .m-pill").click();
+    await page.locator(".m-more .m-pop-list button", { hasText: "Months" }).click();
+    const connection = page.locator(".sidebar-connection").first();
+    await connection.waitFor({ state: "visible", timeout: 20000 });
+    out.connectionTag = await connection.evaluate((el) => el.tagName.toLowerCase());
+    out.connectionRole = await connection.getAttribute("role");
+    out.connectionText = ((await connection.innerText()) ?? "").replace(/\s+/g, " ").trim();
+    out.connectionButtons = await page.locator("button.sidebar-connection").count();
+    await capture("5-months");
+    // The left menu's "Studio" is the Month screen for a member, never the old board.
+    await page.locator(".sidebar-nav button", { hasText: "Studio" }).click();
+    await page.locator(".month-screen").waitFor({ state: "visible", timeout: 20000 });
+    out.oldScreens += (await page.locator(".journey.flow").count()) + (await page.locator(".studio-board").count());
+  } catch (e) {
+    say(`the walk stopped: ${e instanceof Error ? e.message : String(e)}`);
+    await page.screenshot({ path: join(outDir, "member-failed.png"), fullPage: true }).catch(() => undefined);
+  }
+  const has = (hay, needle, anyCase) => (anyCase ? hay.toLowerCase().includes(needle.toLowerCase()) : hay.includes(needle));
+  for (const t of [...TECHNICAL, ...ALSO_TECHNICAL]) {
+    out.seen[t] = { markup: Object.keys(screens).filter((s) => has(screens[s].html, t, TECHNICAL.includes(t))), shown: Object.keys(screens).filter((s) => has(screens[s].text, t, true)) };
+  }
+  await context.close();
+  return out;
+}
+
+const member = await walkMember();
 const admin = await walk("admin");
 
 // The gate, both ways: nothing for the member anywhere; everything shown to the admin.
@@ -328,7 +410,7 @@ for (const t of [...TECHNICAL, ...ALSO_TECHNICAL]) {
   if (member.seen[t].markup.length) errors.push(`A member is shown "${t}" (on ${member.seen[t].markup.join(", ")}).`);
   if (!admin.seen[t].shown.length) errors.push(`An admin is not shown "${t}" on any of the four screens: the member's check would prove nothing.`);
 }
-for (const w of [member, admin]) {
+for (const w of [admin]) {
   for (const k of KEPT) if (!w.kept[k]) errors.push(`[${w.role}] The Plan lost "${k}".`);
   if (!/^Make/.test(w.makeButton) || !w.makeEnabled) errors.push(`[${w.role}] The Plan's Make button is missing or closed ("${w.makeButton}").`);
   if (w.planRows !== 3) errors.push(`[${w.role}] The Plan shows ${w.planRows} posts, not 3.`);
@@ -339,18 +421,19 @@ for (const w of [member, admin]) {
   if ((w.monthTools ?? []).some((t) => /From reference grid/.test(t))) errors.push(`[${w.role}] The month tools still offer "From reference grid".`);
   if (!(w.monthTools ?? []).some((t) => /Upload products/.test(t)) || !(w.monthTools ?? []).some((t) => /ideas/.test(t))) errors.push(`[${w.role}] The month tools lost a button that should stay (saw: ${(w.monthTools ?? []).join(" | ")}).`);
 }
-// The member: read-only colours, a full Direction board, no Output section, a connection status that is not a button.
-if (member.colourSources) errors.push("A member is shown the colour-source choice on Direction.");
-if (member.colourSwatches < 1) errors.push("A member is not shown the month's colours as swatches on Direction.");
-if (!member.directionActions?.references || !member.directionActions?.grid || !member.directionActions?.models || !member.directionActions?.products) errors.push(`A member lost a Direction input (references, grid, models, products): ${JSON.stringify(member.directionActions)}`);
-if (member.retakeCheckbox) errors.push("A member is shown the automatic-retake checkbox.");
-if (member.testGrid) errors.push("A member is shown the test grid.");
-if (/Nano Banana|nano-banana|2K/.test(member.confirmLine ?? "")) errors.push(`A member's Plan names the engine or the resolution: "${member.confirmLine}".`);
-if (member.outputSection) errors.push("A member is shown the side panel's Output section.");
+// The member: the Month screen and nothing of the old workflow, no Output section, a connection status that is not a button.
+if (member.tiles !== 3) errors.push(`A member's Month screen shows ${member.tiles} posts, not 3.`);
+if ((member.menu ?? []).some((t) => /Advanced workflow|Admin|Approvals|Connection/.test(t))) errors.push(`A member's menu offers ${member.menu.join(" | ")}.`);
+if (member.oldScreens) errors.push("A member's page holds the old workflow or the old board.");
+// (The brand kit has a field of its own called "Direction", the theme's written direction: the stage of that name is what must be gone.)
+for (const old of ["Direction", "The plan, before anything is made", "Classic journey"]) for (const [name, sc] of Object.entries(member.screens)) if (sc.html.includes(old) && !(old === "Direction" && name === "4-brand-kit")) errors.push(`A member's page holds "${old}" (${name}).`);
+if (/Nano Banana|nano-banana/.test(Object.values(member.screens).map((sc) => sc.text).join(" "))) errors.push("A member's screens name the engine.");
+if (member.outputSection) errors.push("A member is shown the brand kit's Output section.");
 if (member.connectionTag === "button" || member.connectionButtons) errors.push("The member's connection entry in the left menu is a button.");
 if (!/Connected/.test(member.connectionText ?? "")) errors.push(`The member's connection entry does not say the status ("${member.connectionText}").`);
 if (/Nano Banana|nano-banana/.test(member.connectionText ?? "")) errors.push(`The member's connection entry names the engine ("${member.connectionText}").`);
-// The admin: everything as before.
+// The admin: the Month screen first, then everything as before behind "Advanced workflow".
+if (!admin.openedOnMonth) errors.push("An admin's studio opened on the old workflow instead of the Month screen.");
 if (!admin.colourSources) errors.push("An admin is not shown the colour-source choice on Direction.");
 if (!admin.retakeCheckbox) errors.push("An admin is not shown the automatic-retake checkbox.");
 if (!admin.testGrid) errors.push("An admin is not shown the test grid.");

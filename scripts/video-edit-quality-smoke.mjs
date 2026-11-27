@@ -188,6 +188,8 @@ page.on("request", (r) => {
 await page.addInitScript(() => {
   try {
     sessionStorage.setItem("lsm-journey-done", "1");
+    // The old board is an admin's "Advanced workflow" since the Month screen became the studio: this tab is in it.
+    sessionStorage.setItem("lsm-advanced", "1");
     localStorage.setItem("lsm-journey-done", "1");
     localStorage.setItem("lsm-client", "c1");
     // Chrome has no AAC encoder: the test codecs keep the stage free of the stop message (nothing is rendered here).
