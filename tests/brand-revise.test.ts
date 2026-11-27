@@ -113,7 +113,7 @@ describe("revising a generated picture", () => {
     await rememberLesson(env, "c1", "b1", "rule", wrongRule("physics"), "team", { scope: "brand" });
     await advanceBatch(env, "b1", {});
     const prompt = sentPrompt();
-    expect(prompt).toContain("REVISION: Stand the pistachio upright and full on the surface, exactly as it is served; nothing lies on its side, is tilted, poured out or spilled. Keep the background, the colours, the props and the framing as they are.");
+    expect(prompt).toContain("REVISION: Every pistachio stands upright on its base and full, exactly as it is served: none lies on its side, is tilted, poured out or spilled.");
     expect(prompt).toContain("- The team's rule: Cups, glasses and dishes always stand upright and full; never lying, tilted, poured out or spilled.");
     // The team's rules lead, the review's stored lesson stays.
     expect((await briefOf(env)).lessons).toEqual(["Brand rule: No red backgrounds", `The team's rule: ${wrongRule("physics")}`, "The product is never shown in a bag."]);
