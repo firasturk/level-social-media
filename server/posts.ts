@@ -120,9 +120,12 @@ import {
   productKeyOf,
   gatePostText,
   sellsClothing,
+  planPhysicalSense,
+  withPlanRule,
 } from "@shared/posts";
 import type { Theme, User } from "@shared/types";
 import { lessonsFor, rememberLesson } from "./lessons";
+import { WRONG_KINDS, WRONG_RULE_MAX, WRONG_SCOPE, wrongEdit, wrongRule } from "./wrong";
 import { clientBrandBlock } from "./brand-block";
 
 type Variables = { user: User };
@@ -3940,6 +3943,38 @@ postRoutes.post("/accept", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * POST /wrong {batch, index, kind, note?}: "what's wrong" with a picture, in one tap (27 Nov 2026:
+ * "if something stupid comes out, what do I do and how do I fix it?").
+ *
+ * Answers the precise edit for the picture engine (`edit`: the screen sends it through the existing
+ * revise action; nothing is generated here) and remembers ONE reusable rule for the client so the
+ * next pictures do not repeat the fault (`rule`): brand-wide for physics, unreal, product and
+ * hands, for this month for text, colours and other. The same rule is counted, never stored twice.
+ * `learned` says whether the rule is in the client's memory and reaches its prompts now (false when
+ * the month has no client, or an admin rejected or has not approved that same rule).
+ */
+postRoutes.post("/wrong", async (c) => {
+  const d = await body(
+    c,
+    z.object({ batch: z.string().min(1), index: z.number().int().min(1), kind: z.enum(WRONG_KINDS), note: z.string().trim().max(300).optional() }),
+  );
+  const b = await ownedPlan(c.env, c.get("user"), d.batch);
+  const config = JSON.parse(b.config) as Config;
+  const post = (config.plan ?? []).find((p) => p.index === d.index);
+  if (!post) throw new StudioError("That post is not in this month.", 404);
+  if (d.kind === "other" && !d.note?.trim()) throw new StudioError("Say what is wrong in a few words.");
+  const product = post.type === "offer" ? post.offer?.products[0] : post.product;
+  const edit = wrongEdit(d.kind, product, d.note);
+  const rule = wrongRule(d.kind, d.note);
+  // A failed write never keeps the team from fixing the picture: the edit is answered either way.
+  const outcome = await rememberLesson(c.env, b.client ?? config.client ?? null, b.id, "rule", rule, "team", { scope: WRONG_SCOPE[d.kind], max: WRONG_RULE_MAX }).catch((e) => {
+    console.error("[lessons]", e);
+    return "none" as const;
+  });
+  return c.json({ ok: true, edit, learned: outcome === "new" || outcome === "known", rule });
+});
+
 
 /**
  * Faces for pictures reviewed before the review learned to see them: one small vision call per
@@ -4226,7 +4261,9 @@ async function planCampaign(env: Env, user: User, b: BatchRow, form: FormData): 
   const raw = parseJson<unknown>(
     await askText(
       env,
-      briefPlanInstruction({
+      // Quick Campaign's planner gets the physical-sense rule here, before its closing line: a
+      // reference's pose is adapted to this product; only an effect the brief asks for stays.
+      withPlanRule(briefPlanInstruction({
         client: client.name,
         brief: briefText,
         month: config.month ?? "",
@@ -4238,7 +4275,7 @@ async function planCampaign(env: Env, user: User, b: BatchRow, form: FormData): 
         brand: { style: client.style, tone: client.tone, dos: client.dos, donts: client.donts },
         language: (["ar", "en", "both"].includes(client.language) ? client.language : "ar") as "ar" | "en" | "both",
         existing: existing.length,
-      }),
+      }), planPhysicalSense("brief")),
       BRIEF_PLAN_SCHEMA,
       images,
     ),
@@ -5722,6 +5759,10 @@ postRoutes.post("/shots", async (c) => {
   const tileRule = tileImages.length
     ? `\n\nTILE PICTURES: ${[...tileFor].map(([post, img]) => `image ${img} is the grid tile post ${post} recreates`).join("; ")}. Write each of these posts' shot from its tile picture, not only from its words: the same composition (how the items are arranged, stacked, tilted or scattered, how many and where), camera angle and distance, surface and set, light direction and shadows, with the client's own product in place of the tile's items (several pieces or copies of it when the tile shows several). Never its brand, packaging, bags, cups, cards, text or logos.`
     : "";
+  // The shot is where a tile's or a reference's composition becomes this post's picture: the pose
+  // is adapted to how the client's product really stands and is served (a tile's lying bottle is
+  // never copied onto a filled open cup, 27 Nov 2026).
+  const physicalRule = posts.some((p) => p.products.length) ? `\n\n${planPhysicalSense(tileImages.length ? "tile" : "shot")}` : "";
   const shotLessons = await lessonsFor(c.env, client.id, { batch: b.id }).catch(() => [] as string[]);
   const ask = async (strict: boolean | string) => {
     const raw = parseJson<{ shots?: unknown }>(
@@ -5735,7 +5776,7 @@ postRoutes.post("/shots", async (c) => {
           strict,
           lessons: shotLessons,
           service: sources.length ? undefined : client.service || undefined,
-        }) + tileRule + wardrobeRule,
+        }) + tileRule + physicalRule + wardrobeRule,
         SHOTS_SCHEMA,
         tileImages,
       ),

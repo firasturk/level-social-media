@@ -642,6 +642,53 @@ export const ONLY_AMBASSADORS_RULE =
 export const HANDLING_RULE =
   "TRUE SIZE AND GRIP: every product keeps its real-world size against hands, people and furniture (a gift box or tin is about as wide as a forearm is long, a tray rests on a table or on both forearms, one piece of baklava fits between two fingers); it is never enlarged to fill the frame. It is held the way a person really holds it: level, with both hands under or around it, or simply set on a surface; never balanced on fingertips, pinched at a rim, hung, tilted to spill, or placed on top of another object. A product is never put into a bag, a basket, a carrier, another box or any container that is not in its photo, and nothing else is stacked on it. A cup, glass or drink stands on the table or in a hand, NEVER inside a plate, bowl, saucer or tray as if it were food.";
 
+/**
+ * Physical sense, in the picture prompt of every post that shows a product (27 Nov 2026: a filled
+ * cup laid on its side on a paddle, copied from a tile whose capped bottle lay there, and a cup
+ * poured out into a plate; the owner called both stupid). `tile`: the post recreates a grid tile,
+ * whose words and picture describe another brand's container. `staged`: a picked style or the
+ * designer's own reference stages a pour, a splash or a product in the air on purpose, and that
+ * staging stays (the style rules below it say how).
+ */
+export function physicalSenseRule(o: { tile?: boolean; staged?: boolean } = {}): string {
+  if (o.staged)
+    return "PHYSICAL SENSE: what the picked style or the designer's reference stages on purpose (its pour, its splash, a product in the air, its copies) stays as shown. Everything else is physically possible: a filled open cup, glass, bowl or plate of food that the style does not pour stands upright and full, never on its side, emptied or spilled; liquids stay inside their container; nothing else floats or balances where it could not; hands hold things the way a person would.";
+  return `PHYSICAL SENSE: the product is shown as it physically exists and is really served. A filled open cup, glass, bowl or plate of food stands upright and full: never on its side, tilted, turned over, emptied, poured out or spilled, never balanced where it could not stand. Only a closed container (a capped bottle, a sealed box, a can) may lie down or be held at an angle. A pour goes only INTO the product (a sauce onto a dessert) and only when the idea asks for it; the product is never poured away. Liquids stay inside their container. Nothing floats without a visible reason unless the idea asks for a deliberate levitation shot. Each product appears once unless the idea${o.tile ? " or its tile" : ""} asks for several. Hands hold things the way a person would.${
+    o.tile
+      ? " The tile shows the reference's own container: where it lies down, is tilted or poured and this product cannot take that pose, keep the tile's layout, colours and props and stand this product up in it."
+      : ""
+  }`;
+}
+
+/**
+ * Physical sense, in the instructions that PLAN the posts (the month from a reference grid, the
+ * month from reference shots, the shots written from the tiles, and Quick Campaign): a tile's or a
+ * reference's composition is adapted to how THIS product physically exists and is really served,
+ * never copied onto it. A Quick Campaign brief may ask for a splash or a pour in its own words, and
+ * that effect stays.
+ */
+export function planPhysicalSense(from: "tile" | "shot" | "brief"): string {
+  const upright =
+    "a filled open cup, glass, bowl or plate of food always stands upright and full; it is never laid on its side, tilted, turned over, emptied, poured out or spilled, and never balanced where it could not stand. Only a closed container (a capped bottle, a sealed box, a can) may lie down or be held at an angle.";
+  if (from === "brief")
+    return `PHYSICAL SENSE: every slide stages the product the way THIS product physically exists and is really served. Unless the brief's own words ask for the effect or its reference clearly stages it on purpose (a splash, a pour of the drink's own liquid, an ingredient or the product in the air), ${upright} When a reference shows a pose this product cannot take (its capped bottle lying down, when this product is a filled open cup), keep the reference's layout, colours and props and stand the product up in it.`;
+  const what = from === "tile" ? "tile" : "reference shot";
+  return `PHYSICAL SENSE (it wins over the ${what}'s pose): the ${what}'s composition is adapted to how THIS product physically exists and is really served, never copied onto it. ${upright[0].toUpperCase()}${upright.slice(1)} Pouring is allowed only INTO the product, with what its photo note names (its own sauce onto a dessert), never the product being poured away. When the ${what} shows a pose the product cannot take (a capped bottle lying on a paddle, when the client's product is a filled open cup), keep the ${what}'s layout, colours and props and stand the product up in it.`;
+}
+
+/** A planner's instruction with one more rule, set before its closing "Return ONLY JSON" paragraph. */
+export function withPlanRule(instruction: string, rule: string): string {
+  const parts = instruction.split("\n\n");
+  let at = parts.length;
+  for (let i = parts.length - 1; i >= 0; i--)
+    if (/^Return ONLY JSON\b/.test(parts[i])) {
+      at = i;
+      break;
+    }
+  parts.splice(at, 0, rule);
+  return parts.join("\n\n");
+}
+
 /** A picked style may stage the product big or several times: its size follows the style, its look never changes. */
 export const STYLED_HANDLING_RULE =
   "SIZE AND COPIES: the product's scale, number of copies and placement follow the picked style or the grid tile (a stack, a giant product towering over a person, several copies on the floor or on pedestals, when the style shows that). Every copy is the same product, identical to its photo. When a person holds it, it is held the way a person really holds it: level, with the hand under or around it. A product is never put into a bag, a basket, a carrier, another box or any container that is not in its photo; a cup, glass or drink is never set inside a plate, bowl, saucer or tray as if it were food.";
@@ -958,6 +1005,9 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
     );
   if (b.hasProduct) {
     parts.push(PRODUCT_TRUTH_RULE, b.styleKey || b.tileKey ? STYLED_HANDLING_RULE : HANDLING_RULE);
+    // A picked style, a campaign brief's reference and a reference attached to this take stage
+    // their pour or splash on purpose; a grid tile only lends its layout.
+    parts.push(physicalSenseRule({ staged: !!b.styleKey || !!b.campaign || !!b.editRef, tile: !!b.tileKey || !!b.tile }));
   if (b.styleKey)
     parts.push(
       "THE PICKED STYLE'S STAGING: a vessel of the style caught mid-pour (a jug, a pitcher, an open cup), a block or pieces of the product's own ingredient, a splash or a ribbon of liquid are staging, not products: they stay as the shot describes them, pour or show this product's own drink or ingredient, carry no print, and the product itself still looks exactly as in its photo. When the style's hero is a pour from its own vessel, the product's open cup, glass or bottle is that vessel: held and tilted exactly as the style shows, its own drink streaming out, with its print and colours as photographed, and no second cup, jug or glass stands below or beside it unless the style shows one.",
@@ -1239,6 +1289,7 @@ export function ideasInstruction(r: IdeasRequest): string {
     ambassadorsBlock(r),
     peopleRule(r),
     r.products.length ? PRODUCT_ONLY_IDEAS : "",
+    r.products.length ? planPhysicalSense("shot") : "",
     r.products.length
       ? `PRODUCTS AVAILABLE AS PHOTOS (use the exact names in the product fields). COVERAGE: no product appears a second time before every product has appeared once; a picture that shows several products together counts for each of them, so group products into one post wherever the shot or the idea shows several items (a row of cups, a pair of drinks, a tray). When there are still more products than the posts can carry, leave some out rather than adding posts. The description after each name is what its photo actually shows: the post's title, headline, subline, brief and caption are about THOSE items and never name or describe a different product. NOTHING IS ADDED TO A PRODUCT: no biscuit, cookie, fruit, sauce, syrup, drizzle, sprinkles, cream or topping its description does not name, nothing dipped into it or poured over it, and no other food or pastry beside it; its colours stay its own. A GARMENT'S PRINT SITS WHERE ITS DESCRIPTION SAYS, and nowhere else: when the description puts the graphic on the back, the person is seen from behind so it shows; when it is on the chest, the person faces the camera; when the description does not say, the brief never names a side and never writes "on the back" or "on the front". A client rule about showing the backs of sweatshirts applies only to garments whose description puts the graphic on the back:
 ${r.products.map((n) => `- ${n}${r.productNotes?.[n] ? `: ${r.productNotes[n]}` : ""}`).join("\n")}`
@@ -1584,6 +1635,7 @@ export function gridIdeasInstruction(r: IdeasRequest): string {
     PRODUCT_ONLY_IDEAS,
     r.notes ? `COPY BRIEF FROM THE DESIGNER (what the words must say: headlines, captions, tone, offers, phrases to use or avoid; it wins over the defaults): ${r.notes}` : "",
     `MATCH EACH TILE: a post takes its tile's role. A drink tile shows one of the client's drinks, a food tile one of its dishes or sweets, a product tile a packaged product (a box, tin or bottle), ${r.hasPlaces === false ? "a place tile becomes a food or product tile (the client has no photos of its shop: never an interior, a shop, a counter, a shelf or a wall with signs or patterns; a close-up of a product on the tile's surfaces and in its light instead)" : `a place tile the client's own ${r.places ? `spaces, from its photos: ${r.places} (a post on the making, the craft or behind the scenes is set in its kitchen or factory)` : "shop or café"}`}, a person tile a brand ambassador with the product, a detail or texture tile a close-up of the product's own ingredients or surface${r.ambassadors?.length && sellsClothing(Object.values(r.productNotes ?? {})) ? " (for this clothing brand: a close-up of the garment WORN by an ambassador named in \"people\", the waist, hip, sleeve or print on the body, never a garment laid flat)" : ""}, and a text tile is a typographic post (type quote, tip or announcement: its headline carries the message and the picture is only the tile's background). Pick the product whose photo note fits the tile's kind; reproduce the tile's items as non-food props in the month's colours.`,
+    planPhysicalSense("tile"),
     "POSES: every post with a person gets its own pose and action, named concretely in the brief (walking across the frame, a deep lunge, a floor stretch, sitting cross-legged, mid-jump, seen from behind, tying a shoe, adjusting the waistband, a side plank, leaning on a wall, hands on hips looking away…); never the same standing-facing-the-camera pose twice in the month, and never two posts in a row with the same body position.",
     `Then write the ${r.count} posts in posting order, cycling through the tiles so the feed keeps the reference's rhythm (tile 1 staging for post 1, tile 2 for post 2, and so on, varying props so no two posts are identical). For each post: type (one of ${POST_TYPES.join(", ")}), title (3-6 words, internal; start it with the tile it follows, e.g. "T3 ·"), brief (4-6 sentences describing ONE photograph for the image engine: the set and its materials in the brand palette, the props, the camera angle, where the product sits and what it does, the light, the mood, and which area stays calm for the headline; concrete, visual, catalogue-safe wording, no text in the picture), headline (2-4 words that name the product or a concrete benefit or moment; never filler that fits any brand, never the same opening twice in the month), ${r.noSubline ? 'subline (always "")' : 'subline (at most 8 words or "")'}, caption (${lang} SHORT: at most 10 words in all; no hashtags inside; ends with one clear call to action), hashtags (8-12 with #), product (exact name or ""), people (names of the brand ambassadors in the picture, or []).`,
     `Return ONLY JSON: {"world": "...", "tiles": [...], "fonts": {...}, "posts": [...]} with exactly ${r.count} posts.`,

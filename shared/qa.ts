@@ -145,12 +145,50 @@ export function postProblems(
 
 /* ───────────── The automatic review of a finished post image ───────────── */
 
-export type FlagKind = "product" | "size" | "invented" | "text" | "bag" | "foreign" | "people" | "tile" | "ailook" | "staging" | "idea" | "client" | "brand" | "similar";
+export type FlagKind = "product" | "size" | "invented" | "text" | "bag" | "foreign" | "people" | "physics" | "tile" | "ailook" | "staging" | "idea" | "client" | "brand" | "similar";
 
 /** One thing the review found wrong in a generated post. */
 export interface PostFlag {
   kind: FlagKind;
   text: string;
+}
+
+/** What each kind of finding is called on the screens. */
+export const FLAG_LABEL: Record<FlagKind, string> = {
+  product: "The product is not like its photo",
+  size: "Wrong size or hold",
+  invented: "An invented product",
+  text: "Writing in the picture",
+  bag: "A bag",
+  foreign: "Food or drink the brand does not sell",
+  people: "A problem with the people",
+  physics: "Does not make physical sense",
+  tile: "Not like its grid tile",
+  ailook: "Looks AI-made",
+  staging: "Not how it is usually served",
+  idea: "Not like its idea",
+  client: "The client's preference",
+  brand: "Off the brand's look",
+  similar: "Looks like another post",
+};
+
+/**
+ * HARD findings: a fault anyone can see in the picture, which it cannot be published with (the
+ * product changed, writing, an invented item, a bag, foreign food, a state that makes no physical
+ * sense, people the post does not allow or broken hands and faces). Only these hold a picture for a
+ * person ("review"). Every other kind is a judgment (its tile, its idea, the usual staging, the
+ * brand's look, an AI look, the size, a look-alike): kept as a remark to read, and the picture is
+ * ready. On the nine pictures of 27 Nov 2026, seven were held by judgment notes alone.
+ */
+export const HARD_KINDS: ReadonlySet<FlagKind> = new Set<FlagKind>(["product", "text", "invented", "bag", "foreign", "physics", "people"]);
+export const isHardFlag = (f: Pick<PostFlag, "kind">): boolean => HARD_KINDS.has(f.kind);
+
+/** The review's findings apart: `flags` hold the picture, `remarks` are information only. */
+export function splitFindings(found: PostFlag[] | undefined): { flags: PostFlag[]; remarks: PostFlag[] } {
+  const flags: PostFlag[] = [];
+  const remarks: PostFlag[] = [];
+  for (const f of found ?? []) (isHardFlag(f) ? flags : remarks).push(f);
+  return { flags, remarks };
 }
 
 export const POST_REVIEW_SCHEMA = {
@@ -168,10 +206,11 @@ export const POST_REVIEW_SCHEMA = {
     aiLook: { type: "string" },
     staging: { type: "string" },
     idea: { type: "string" },
+    physics: { type: "string" },
     brand: { type: "string" },
     faces: { type: "array", items: { type: "object", properties: { box_2d: { type: "array", items: { type: "integer" } } }, required: ["box_2d"] } },
   },
-  required: ["productSame", "productIssue", "sizeRight", "invented", "text", "bag", "foreign", "people", "tile", "aiLook", "staging", "idea", "brand", "faces"],
+  required: ["productSame", "productIssue", "sizeRight", "invented", "text", "bag", "foreign", "people", "tile", "aiLook", "staging", "idea", "physics", "brand", "faces"],
 };
 
 export const FACES_SCHEMA = {
@@ -234,6 +273,22 @@ export interface ReviewContext {
   brand?: { palette: string[]; photography?: string };
 }
 
+/**
+ * "physics": the product or a prop in a state that cannot be, or that nobody would serve (the filled
+ * cup lying on a paddle and the cup poured out into a plate, 27 Nov 2026). Judged on what is seen,
+ * clear cases only. A picked style and a campaign brief's reference stage a pour, a splash or a cup
+ * in the air on purpose: there only what no staging explains is a fault.
+ */
+function physicsCheck(r: Pick<ReviewContext, "style" | "campaignStaging" | "idea">): string {
+  if (r.style || r.campaignStaging)
+    return 'physics: this post follows the designer\'s own picked style or reference, so its splash, its pour (also out of the product\'s own open cup), an open cup, a floating ingredient, a product in the air and several copies of the product are deliberate and never a fault. Judge only what is SEEN, strictly, clear cases only: describe in one short sentence a product cut through, melted into another object or fused with its copy, a product doing what its material cannot do, or a hand gripping it with the wrong number of fingers. When in doubt, and else, "".';
+  return `physics: judge only what is SEEN in the picture, strictly: clear cases only, and "" when in doubt. Describe in one short sentence a product or a prop in a state that cannot be, or that nobody would serve: a filled open cup, glass, bowl or dish lying on its side, tilted over, upside down, poured out or spilled; liquid outside its container; an object floating or balancing where nothing could hold it; a product cut through, melted into another object or duplicated by mistake; a hand gripping it with the wrong number of fingers. A closed container (a capped bottle, a sealed box, a can) lying down or held at an angle is fine. ${
+    r.idea?.trim()
+      ? "Whatever the post's idea (above) itself asks for (a deliberate splash, a pour INTO the product, a product in the air, mounted on a sign or given wheels, several copies, a surreal scene) is intended and never a fault."
+      : "A pour INTO the product (a sauce onto a dessert) is never a fault."
+  } An arrangement that is unusual but possible is staging, never physics. Else "".`;
+}
+
 export function postReviewInstruction(r: ReviewContext): string {
   const k = r.products;
   return [
@@ -268,15 +323,18 @@ export function postReviewInstruction(r: ReviewContext): string {
       ? `tile: this post recreates one tile of a reference feed grid: "${r.tile.slice(0, 500)}". Describe in one sentence how the post drifts from that tile's role and staging (a drink tile showing a box, a close-up shot from far away, a place tile with no room), else "". Colours, products and people are the client's own and never count as drift.`
       : 'tile: "".',
     r.people.length || r.ideaPeople ? AI_LOOK_CHECK : 'aiLook: "".',
+    // Staging is the softer judgment (possible, but not how it is usually served or arranged); what
+    // cannot be, or what nobody would serve, is "physics" below. The two never name the same fault.
     (r.campaignStaging
-      ? 'staging: this post stages the designer\'s own reference, so a splash out of the cup, the cup open without its lid, a floating ingredient, crushed ice or a cup in the air are allowed and never a problem. Describe in one short sentence only a cup set inside a plate or bowl as if it were food, or a product doing what its material cannot do. Else "".'
-      : 'staging: describe in one short sentence any staging that would not happen in real life: a cup, glass or drink set inside a plate, bowl or saucer as if it were food; a product floating, hanging or balanced where nothing holds it; a tray or box standing on its edge. Else "".') +
+      ? 'staging: this post stages the designer\'s own reference, so a splash out of the cup, the cup open without its lid, a floating ingredient, crushed ice or a cup in the air are allowed and never a problem. Describe in one short sentence only a cup set inside a plate or bowl as if it were food. Else "".'
+      : 'staging: describe in one short sentence an arrangement that is possible but is not how the product is usually served or arranged: a cup, glass or drink set inside a plate, bowl or saucer as if it were food; a tray or box standing on its edge. What is physically impossible, spilled or poured out is NOT staging: it belongs to physics (below) and is never repeated here. Else "".') +
       (r.idea?.trim()
         ? ` THE IDEA of this post, written by the designer, asks for: "${r.idea.trim().slice(0, 500)}". Whatever staging the idea itself asks for (a cup mounted on a street sign, a product with wheels or wings, a product in the air, a giant or a tiny product, a surreal scene) is intended and is NEVER a staging problem, so staging is "" for it; describe only staging the idea does not ask for.`
         : ""),
     r.idea?.trim()
       ? 'idea: the post must show the main elements its idea (above) names. Describe in one short sentence a main element that is missing or replaced (the street sign is missing, the cup is not on the sign, no figure pulls it, the product stands alone on a table instead), else "". Colours, light, small props, the exact sign wording and the product\'s own details never count.'
       : 'idea: "".',
+    physicsCheck(r),
     r.brand && (r.brand.palette.length || r.brand.photography)
       ? `brand: the brand's look is ${r.brand.palette.length ? `these colours: ${r.brand.palette.join(", ")}` : ""}${r.brand.palette.length && r.brand.photography ? "; " : ""}${r.brand.photography ? `photography: ${r.brand.photography}` : ""}. Describe in one short sentence only a clear break from it (a loud colour world far from these colours taking most of the frame, a flat harsh look against the photography direction), else "". The product's own colours, skin, wood, greenery and small props never count.`
       : 'brand: "".',
@@ -302,6 +360,7 @@ export function parsePostReview(raw: unknown, r: Pick<ReviewContext, "products" 
   if (foreign.length && !r.sellsDrinks && !r.coffeeDay)
     out.push({ kind: "foreign", text: `Shows what the brand does not sell: ${foreign.join(", ")}` });
   if (!none(str(d.people))) out.push({ kind: "people", text: str(d.people) });
+  if (!none(str(d.physics))) out.push({ kind: "physics", text: `Does not make physical sense: ${str(d.physics)}` });
   if (r.tile && !none(str(d.tile))) out.push({ kind: "tile", text: `Not like its grid tile: ${str(d.tile)}` });
   if (!none(str(d.aiLook))) out.push({ kind: "ailook", text: `Looks AI-made: ${str(d.aiLook)}` });
   if (!none(str(d.staging))) out.push({ kind: "staging", text: `Not how it is served: ${str(d.staging)}` });
@@ -337,6 +396,9 @@ export function lessonLine(kind: FlagKind, text: string): string {
       return "No bags: an earlier picture put the product in or next to a bag. The product is held or set on a surface, never bagged.";
     case "size":
       return "True size: an earlier picture gave the product a wrong size or an unreal hold. Real-world size against hands and furniture, held level or set down.";
+    case "physics":
+      // What the wrong picture showed is not repeated (see "idea" below): "a cup lying on a paddle" reads as a request.
+      return "Physical sense: an earlier picture showed something that cannot be, or that nobody would serve. Filled cups, glasses, bowls and dishes stand upright and full; liquids stay inside their container; nothing floats, balances impossibly, is cut through or duplicated by mistake.";
     case "staging":
       return `Staging: an earlier picture was ${strip(/^Not how it is served:\s*/i)}. Everything rests where it really would.`;
     case "idea":
@@ -361,6 +423,8 @@ export function fixNote(flags: PostFlag[]): string {
     bag: "Remove the bag, carrier or basket; the product is held or set on a surface",
     foreign: "Remove every drink, cup, glass, bottle and food that is not the brand's product",
     people: "Fix the people as described",
+    physics:
+      "Make it physically right, exactly as it is really served: a filled cup, glass, bowl or dish stands upright and full on the surface or in a hand; nothing lies on its side, is tilted, poured out or spilled; liquids stay inside their container; nothing floats or balances where it could not; the product appears once, whole; every hand has five fingers",
     tile: "Stage it like its tile of the reference grid",
     ailook: AI_LOOK_FIX,
     staging: "Stage it as it is really served: a drink stays in its cup on the table or in a hand, never inside a plate, bowl or saucer; every object rests where it really would",
@@ -555,7 +619,7 @@ export function preflightInstruction(r: {
         ? "- staging: whatever the reference shows is allowed (a splash, a pour, a cup open without its lid, an ingredient or the cup in the air); flag only a product doing what its material cannot do, and a bag or carrier;"
         : r.reference === "style"
           ? "- staging: the product does something its material can do (clothes do not pour or float); when the style's hero is a pour from its own vessel, the product's open cup, glass or bottle is that vessel, tilted and pouring its own drink as the style shows, and that is not a problem; it is never in or next to a bag or carrier;"
-          : "- staging: the product does something its material can do (clothes do not pour or float; a drink stays in its cup); it is never in or next to a bag or carrier;",
+          : "- staging: the product does something its material can do (clothes do not pour or float; a drink stays in its cup); a filled open cup, glass, bowl or plate of food stands upright and full, never lying on its side, tilted, turned over, emptied or poured out, even where the tile or the reference shows its own container that way (only a capped bottle, a sealed box or a can may lie down): the scene is written again with the product standing up in the same layout; it is never in or next to a bag or carrier;",
       r.campaign
         ? "- foreign: no food, drink, cup or glass the brand does not sell, except the brief's own ingredients, which stay exactly as the scene has them."
         : r.reference === "style"

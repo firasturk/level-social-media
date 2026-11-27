@@ -65,7 +65,12 @@ export interface LessonRow {
 
 export type LessonSource = MemorySource;
 
-/** How many lessons a prompt carries (the most repeated first, then the most recent). Rules and instructions are all carried. */
+/**
+ * How many of the review's, a retry's and the client's lessons a prompt carries (the most repeated
+ * first, then the most recent). Rules and instructions are all carried, and so are the lessons the
+ * team wrote itself (source "team": the "what's wrong" reasons on a picture): they come first and
+ * are never crowded out by the review's findings.
+ */
 export const PROMPT_LESSONS = 10;
 const MAX_PENDING_LESSONS = 60;
 
@@ -89,20 +94,33 @@ const MONTH_SOURCES = new Set<LessonSource>(["review", "retry"]);
  * next.) A client's own request and the team's items keep their own scope. A finding seen before
  * is counted once more on its existing item; a rejected one stays rejected.
  */
-export async function rememberLesson(env: Env, client: string | null, batch: string | null, kind: string, rawText: string, source: LessonSource): Promise<void> {
-  if (!client) return;
-  const text = rawText.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (!text || NOT_A_LESSON.test(text)) return;
+export async function rememberLesson(
+  env: Env,
+  client: string | null,
+  batch: string | null,
+  kind: string,
+  rawText: string,
+  source: LessonSource,
+  /**
+   * `scope`: "month" keeps a team's or a client's item to its month, "brand" makes it brand-wide;
+   * left out, the source decides (the review and a retry: their month; the others: the brand).
+   * `max`: the longest stored text (300 unless a rule with the team's note needs more).
+   */
+  opts: { scope?: "month" | "brand"; max?: number } = {},
+): Promise<LessonOutcome> {
+  if (!client) return "none";
+  const text = rawText.replace(/\s+/g, " ").trim().slice(0, opts.max ?? 300);
+  if (!text || NOT_A_LESSON.test(text)) return "none";
   const t = now();
   const existing = await first<LessonRow>(env.DB, "SELECT * FROM lessons WHERE client = ? AND text = ? AND deactivated IS NULL ORDER BY revision DESC LIMIT 1", client, text);
   if (existing) {
     // The same finding in another month is no longer one month's accident: it applies to the brand.
     const home = parseScope(existing.scope).batch;
-    const widen = (existing.category ?? "lesson") === "lesson" && !!home && !!batch && home !== batch;
+    const widen = (existing.category ?? "lesson") === "lesson" && !!home && (opts.scope === "brand" || (!!batch && home !== batch));
     await run(env.DB, `UPDATE lessons SET seen = seen + 1, last = ?, batch = COALESCE(?, batch)${widen ? ", scope = ''" : ""} WHERE id = ?`, t, batch, existing.id);
-    return;
+    return existing.status === "approved" ? "known" : existing.status === "rejected" ? "rejected" : "pending";
   }
-  const scope = MONTH_SOURCES.has(source) && batch ? scopeString({ batch }) : "";
+  const scope = (opts.scope ? opts.scope === "month" : MONTH_SOURCES.has(source)) && batch ? scopeString({ batch }) : "";
   await run(
     env.DB,
     "INSERT INTO lessons (id, client, kind, text, seen, first, last, batch, status, source, category, scope, revision) VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'approved', ?, 'lesson', ?, 1)",
@@ -124,7 +142,15 @@ export async function rememberLesson(env: Env, client: string | null, batch: str
     client,
     MAX_PENDING_LESSONS,
   );
+  return "new";
 }
+
+/**
+ * What remembering did: "new" (stored now, approved), "known" (already in the memory and approved:
+ * counted once more), "pending" or "rejected" (the item exists but an admin has not approved it, or
+ * called it wrong: it stays as decided and reaches no prompt), "none" (nothing to store).
+ */
+export type LessonOutcome = "new" | "known" | "pending" | "rejected" | "none";
 
 function toItem(r: LessonRow & { clientName?: string }): MemoryItem {
   return {
@@ -160,19 +186,23 @@ async function activeItems(env: Env, client: string, scope: MemoryScope | undefi
   return rows
     .map(toItem)
     .filter((i) => scopeMatches(i.scope, scope))
-    .sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category] || b.seen - a.seen || b.last - a.last);
+    .sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category] || teamFirst(a) - teamFirst(b) || b.seen - a.seen || b.last - a.last);
 }
+
+/** Among the lessons, what the team wrote itself leads: a rule a person gave outranks a finding seen once. */
+const teamFirst = (i: MemoryItem) => (i.category === "lesson" && i.source === "team" ? 0 : 1);
 
 /**
  * The lines a prompt carries for this client: every approved, active brand rule, the instructions
- * of this month and post (when a scope is given), and the most repeated approved lessons. Without a
- * scope only brand-wide items are returned. Pending and rejected items never appear.
+ * of this month and post (when a scope is given), every approved lesson the team wrote itself, and
+ * the most repeated of the other approved lessons (the review's, a retry's, the client's). Without
+ * a scope only brand-wide items are returned. Pending and rejected items never appear.
  */
 export async function lessonsFor(env: Env, client: string | null, scope?: MemoryScope): Promise<string[]> {
   if (!client) return [];
   const items = await activeItems(env, client, scope, true);
   let lessons = 0;
-  return items.filter((i) => i.category !== "lesson" || lessons++ < PROMPT_LESSONS).map((i) => i.rule);
+  return items.filter((i) => i.category !== "lesson" || i.source === "team" || lessons++ < PROMPT_LESSONS).map((i) => i.rule);
 }
 
 export type Memory = Record<MemoryCategory, MemoryItem[]>;
