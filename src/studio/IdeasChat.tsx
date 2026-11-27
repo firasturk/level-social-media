@@ -46,7 +46,10 @@ export default function IdeasChat({
   admin = false,
   openPost = null,
   openSlide = null,
+  initialCards,
 }: {
+  /** Tool cards the chat opens with (a request made on the Month screen that asked for a tool). */
+  initialCards?: Card[];
   batchId: string | null;
   config: Config | null;
   busy: boolean;
@@ -64,7 +67,7 @@ export default function IdeasChat({
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [cards, setCards] = useState<Card[]>([]);
+  const [cards, setCards] = useState<Card[]>(() => initialCards ?? []);
   /** The asset shown or picked last: "this asset" means it. */
   const [lastAsset, setLastAsset] = useState<IntentAsset | null>(null);
   const thread = config?.chat ?? [];

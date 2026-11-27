@@ -16,10 +16,10 @@ import MediaIntake, { ROUTE_TEXT } from "./MediaIntake";
 import { latestClip, rememberNewCards, type IntakeAnswer, type MediaRoute, type StartClip } from "./mediaApi";
 import "./media-intake.css";
 import { Orb } from "@/components/Orb";
-import { get, post, postForm } from "@/api";
+import { get, post } from "@/api";
+import { applyPlanDraft, draftCampaign, writePostScenes } from "./planCalls";
 import VoiceInput from "@/components/VoiceInput";
 import type { StyleItem } from "@shared/styles";
-import { rasterize } from "@/lib/image";
 import { askConfirm } from "@/lib/confirm";
 import type { Ambassador, Client, Source, Task, Theme, User } from "@shared/types";
 import { displayName } from "./PlanView";
@@ -397,7 +397,7 @@ export default function Flow(p: FlowProps) {
     }
     setWritingShots(true);
     try {
-      await post("/api/studio/posts/shots", { batch: p.batchId, sig: shotsSig, indexes });
+      await writePostScenes(p.batchId, shotsSig, indexes);
       await p.refresh();
     } catch (e) {
       // A month without a look to write from (no pins read, no grid) simply has no shots: the idea alone makes the picture.
@@ -453,22 +453,14 @@ export default function Flow(p: FlowProps) {
     }
     setPlanning(true);
     try {
-      const form = new FormData();
-      form.set("batch", id);
       // The size set on Start goes with the brief when the brief is the whole month; posts added
       // to a month keep their own count (the request says how many).
-      const whole = !p.plan.length || briefScope === "replace";
-      form.set("brief", whole && p.sizeSet ? `${briefText.trim()}\n\n${sizeBriefLine(p.campaignSize, p.format)}` : briefText);
-      for (const f of briefFiles.slice(0, 12)) {
-        const ready = await rasterize(f);
-        form.append("file", ready, ready.name);
-      }
       // A month with posts keeps them and adds the new ones, unless they are to be replaced (kept as a version).
-      if (!p.plan.length || briefScope === "replace") form.set("only", "1");
+      const whole = !p.plan.length || briefScope === "replace";
       // The planner writes a draft: the month changes only when the draft is applied below.
-      const r = await postForm<{ draft: PlanDraft }>("/api/studio/posts/campaign/draft", form);
-      setDraft(r.draft);
-      toast.success(`Draft ready: ${r.draft.posts.length} post${r.draft.posts.length === 1 ? "" : "s"} to review. Nothing in the month changed yet.`, { duration: 8000 });
+      const written = await draftCampaign(id, whole && p.sizeSet ? `${briefText.trim()}\n\n${sizeBriefLine(p.campaignSize, p.format)}` : briefText, briefFiles, whole);
+      setDraft(written);
+      toast.success(`Draft ready: ${written.posts.length} post${written.posts.length === 1 ? "" : "s"} to review. Nothing in the month changed yet.`, { duration: 8000 });
       setBriefFiles([]);
       return true;
     } catch (e) {
@@ -483,7 +475,7 @@ export default function Flow(p: FlowProps) {
     if (!draft) return false;
     setDraftBusy(true);
     try {
-      const r = await post<{ added: number }>(`/api/studio/posts/drafts/${encodeURIComponent(draft.id)}/apply`, {});
+      const r = { added: await applyPlanDraft(draft.id) };
       await p.refresh();
       setDraft(null);
       try {

@@ -210,6 +210,8 @@ async function newPage(options = {}) {
   await context.addInitScript(() => {
     try {
       sessionStorage.setItem("lsm-journey-done", "1");
+      // The old board is an admin's "Advanced workflow" since the Month screen became the studio: this tab is in it.
+      sessionStorage.setItem("lsm-advanced", "1");
       localStorage.setItem("lsm-journey-done", "1");
       localStorage.setItem("lsm-client", "c1");
     } catch {

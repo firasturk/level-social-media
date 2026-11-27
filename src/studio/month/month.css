@@ -1,0 +1,1225 @@
+/*
+ * The Month screen (src/studio/month). Its look lives here, on its own tokens, scoped to
+ * .month-screen: a white ground, a quiet grey surface, near-black ink, ONE blue for actions and
+ * selection, an orange-red only for what needs attention, a green only for "approved". No
+ * gradients, no glows. Type is Inter (optical sizes on) with JetBrains Mono for tiny labels and
+ * numbers; Arabic keeps Tajawal. Motion is calm: things fade and rise 12px, colours ease over
+ * 0.35s, a press scales to 0.98, and none of it moves under prefers-reduced-motion.
+ */
+.month-screen,
+.m-layer {
+  --m-ground: #ffffff;
+  --m-surface: #f5f5f7;
+  --m-ink: #1d1d1f;
+  --m-body: #424242;
+  --m-soft: #86868b;
+  --m-line: #e8e8ed;
+  --m-dash: #d2d2d7;
+  --m-blue: #0859d4;
+  --m-on-blue: #ffffff;
+  --m-attn: #ef5533;
+  --m-attn-soft: rgba(239, 85, 51, 0.07);
+  --m-ok: #1bc47d;
+  --m-pill: #1d1d1f;
+  --m-on-pill: #ffffff;
+  --m-shade: rgba(29, 29, 31, 0.08);
+  --m-scrim: rgba(29, 29, 31, 0.32);
+  --m-r-control: 10px;
+  --m-r-panel: 20px;
+  --m-r-pill: 100px;
+  --m-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --m-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --m-ar: "Tajawal", "Inter", sans-serif;
+  --m-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --m-top: 60px;
+  --m-status: 32px;
+  --m-head: 42px;
+  --m-ask: 132px;
+  --m-panel: 392px;
+  /* Everything above and below the grid: three rows of tiles fill what is left of the window. */
+  --m-chrome: calc(var(--m-top) + var(--m-status) + var(--m-head) + var(--m-ask) + 8px);
+}
+.month-screen {
+  grid-column: 1 / 3;
+  height: 100dvh;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--m-ground);
+  color: var(--m-ink);
+  font-family: var(--m-font);
+  font-optical-sizing: auto;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="dark"] .month-screen,
+:root[data-theme="dark"] .m-layer {
+  --m-ground: #000000;
+  --m-surface: #1d1d1f;
+  --m-ink: #f5f5f7;
+  --m-body: #c7c7cc;
+  --m-soft: #86868b;
+  --m-line: #2c2c2e;
+  --m-dash: #3a3a3c;
+  --m-blue: #4c8dff;
+  --m-on-blue: #000000;
+  --m-attn-soft: rgba(239, 85, 51, 0.14);
+  --m-pill: #f5f5f7;
+  --m-on-pill: #1d1d1f;
+  --m-shade: rgba(0, 0, 0, 0.5);
+  --m-scrim: rgba(0, 0, 0, 0.6);
+}
+.preview-on .month-screen {
+  --m-top: 88px;
+}
+.preview-on .month-screen .m-top {
+  padding-top: 28px;
+}
+.month-screen *,
+.month-screen *::before,
+.month-screen *::after {
+  box-sizing: border-box;
+}
+.month-screen button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  transition:
+    transform 0.16s ease,
+    color 0.35s ease,
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    opacity 0.35s ease;
+}
+.month-screen button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.month-screen button:disabled {
+  cursor: not-allowed;
+}
+.month-screen button:focus-visible {
+  outline: 2px solid var(--m-blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+/* The studio's own fields carry a border and a ring; here a field is plain words inside its box. */
+.month-screen input,
+.month-screen textarea,
+.month-screen input:focus,
+.month-screen textarea:focus,
+.month-screen input:focus-visible,
+.month-screen textarea:focus-visible,
+.month-screen textarea:disabled {
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.month-screen .ar {
+  font-family: var(--m-ar);
+}
+.month-screen .orb {
+  color: currentColor;
+}
+@keyframes m-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes m-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes m-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ── The top bar: one line ── */
+.m-top {
+  flex: none;
+  height: var(--m-top);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--m-line);
+  background: var(--m-ground);
+  position: relative;
+  z-index: 20;
+}
+.m-logo {
+  height: 15px;
+  margin-right: 6px;
+  color: var(--m-ink);
+  flex: none;
+}
+.m-pop {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.month-screen .m-pill {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-pill);
+  background: var(--m-ground);
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  min-width: 0;
+  position: relative;
+}
+.month-screen button.m-pill:hover,
+.month-screen .m-pill[aria-expanded="true"] {
+  border-color: var(--m-ink);
+}
+.m-pill svg {
+  color: var(--m-soft);
+  flex: none;
+}
+.m-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+.m-month {
+  padding: 0 4px !important;
+  gap: 0 !important;
+}
+.month-screen .m-month button {
+  height: 28px;
+  min-width: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--m-r-pill);
+  font-weight: 600;
+}
+.month-screen .m-month button:hover {
+  background: var(--m-surface);
+}
+.month-screen .m-month .m-month-name {
+  padding: 0 8px;
+}
+.m-month input {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
+.m-count {
+  color: var(--m-soft);
+  font-weight: 500;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  margin-left: 4px;
+}
+.m-spacer {
+  flex: 1;
+}
+.month-screen .m-btn {
+  height: 36px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-pill);
+  background: var(--m-ground);
+  font-weight: 600;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.month-screen .m-btn:hover:not(:disabled) {
+  border-color: var(--m-ink);
+}
+.month-screen .m-btn.solid {
+  background: var(--m-pill);
+  border-color: var(--m-pill);
+  color: var(--m-on-pill);
+}
+.month-screen .m-btn:disabled {
+  opacity: 0.38;
+}
+.m-more .m-pill {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+.m-more .m-pill svg {
+  color: var(--m-ink);
+}
+.m-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--m-attn);
+}
+.m-pop-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  min-width: 232px;
+  max-height: 72dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--m-ground);
+  border: 1px solid var(--m-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px var(--m-shade);
+  animation: m-rise 0.3s ease both;
+}
+.m-pop-list.end {
+  left: auto;
+  right: 0;
+}
+.month-screen .m-pop-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-align: start;
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.month-screen .m-pop-list button > span:not(.m-avatar) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.month-screen .m-pop-list button:hover:not(:disabled) {
+  background: var(--m-surface);
+}
+.month-screen .m-pop-list button:disabled {
+  color: var(--m-soft);
+}
+.month-screen .m-pop-list button.on {
+  font-weight: 600;
+}
+.month-screen .m-pop-list button.on svg {
+  color: var(--m-blue);
+}
+.month-screen .m-pop-list button.rule {
+  margin-top: 7px;
+  position: relative;
+}
+.month-screen .m-pop-list button.rule::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -4px;
+  border-top: 1px solid var(--m-line);
+}
+.m-pop-list small {
+  font: 500 11px var(--m-mono);
+  color: var(--m-on-blue);
+  background: var(--m-blue);
+  border-radius: var(--m-r-pill);
+  padding: 2px 7px;
+}
+.month-screen .m-pop-list .m-phone {
+  display: none;
+}
+.m-avatar {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--m-surface);
+  border: 1px solid var(--m-line);
+  color: var(--m-body);
+  font-weight: 700;
+  font-size: 12px;
+}
+.m-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.m-avatar.small {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+
+/* ── The stage: status line, the grid, the request box ── */
+.m-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.m-stage {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.m-status {
+  flex: none;
+  height: var(--m-status);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--m-body);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.m-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-status .m-link,
+.m-status .orb {
+  flex: none;
+}
+.m-status.on {
+  opacity: 1;
+}
+.month-screen .m-link {
+  color: var(--m-blue);
+  font-weight: 600;
+  text-decoration: none;
+}
+.month-screen .m-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.m-compose {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(32px, 6cqw, 88px);
+  padding: 0 24px;
+}
+.m-hello {
+  width: min(500px, 42cqw);
+  align-self: center;
+  padding-bottom: calc(var(--m-ask) - 24px);
+  animation: m-fade 0.6s ease both;
+}
+.m-hello h1 {
+  margin: 0 0 28px;
+  font-size: clamp(38px, 5cqw, 68px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+.m-hello h1 span {
+  color: var(--m-line);
+  transition: color 0.8s var(--m-ease);
+}
+.m-hello h1.on span {
+  color: var(--m-ink);
+}
+.m-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+  animation: m-rise 0.6s ease 0.5s both;
+}
+.m-known {
+  margin: 0;
+  color: var(--m-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: m-rise 0.6s ease 0.65s both;
+}
+.month-screen .m-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-pill);
+  background: transparent;
+  color: var(--m-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.month-screen .m-chip:hover:not(:disabled) {
+  border-color: var(--m-ink);
+  color: var(--m-ink);
+}
+.month-screen .m-chip:disabled {
+  opacity: 0.4;
+}
+.month-screen .m-chip.big {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  color: var(--m-ink);
+}
+.month-screen .m-chip.on {
+  background: var(--m-pill);
+  border-color: var(--m-pill);
+  color: var(--m-on-pill);
+  padding: 0 6px 0 4px;
+  max-width: 230px;
+}
+.m-chip.on img {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.m-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.month-screen .m-chip.on button {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* The grid: three columns of 4:5 tiles, never taller than the window. */
+.m-feed {
+  --tile-h: calc((100dvh - var(--m-chrome) - 12px) / 3);
+  --tile-w: max(88px, min(calc(var(--tile-h) * 0.8), calc((100cqw - 32px - 12px) / 3)));
+  flex: none;
+  width: calc(var(--tile-w) * 3 + 12px);
+}
+.m-feed-head {
+  height: var(--m-head);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.m-feed-head b {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.m-feed-head > span:last-child {
+  color: var(--m-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m-grid-scroll {
+  max-height: calc(var(--tile-w) * 3.75 + 12px + 10px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Room for the selected tile's ring inside the scrolling area. */
+  padding: 5px;
+  margin: -5px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--m-dash) transparent;
+}
+.m-grid {
+  display: grid;
+  grid-template-columns: repeat(3, var(--tile-w));
+  gap: 6px;
+}
+.month-screen .m-tile {
+  position: relative;
+  width: var(--tile-w);
+  aspect-ratio: 4 / 5;
+  display: block;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--m-surface);
+  text-align: start;
+  animation: m-rise 0.6s ease both;
+  animation-delay: calc(var(--i, 0) * 35ms);
+}
+.month-screen .m-tile.empty {
+  background: transparent;
+  border: 1.5px dashed var(--m-dash);
+}
+.m-grid.planning .m-tile.empty {
+  border-color: transparent;
+  background: var(--m-surface);
+  animation: m-breathe 2.1s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 160ms);
+}
+.month-screen .m-tile.sel {
+  outline: 3px solid var(--m-blue);
+  outline-offset: 2px;
+}
+.month-screen .m-tile.drop {
+  outline: 2px dashed var(--m-blue);
+  outline-offset: 2px;
+}
+.m-tile-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  padding: 12px;
+  min-width: 0;
+}
+.m-tile-words b {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.m-tile-words > span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--m-body);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.m-tile-words small {
+  margin-top: 4px;
+  font: 500 10.5px var(--m-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--m-soft);
+}
+.m-tile.making:not(.made) {
+  animation: m-breathe 2.1s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 160ms);
+}
+.m-tile-pic {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  background: var(--m-surface);
+}
+.m-tile-pic.in {
+  opacity: 1;
+}
+.m-tile-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.m-tile.making.made .m-tile-pic.in {
+  animation: m-breathe 2.1s ease-in-out infinite;
+}
+.m-tile-n {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--m-r-pill);
+  font: 500 11px var(--m-mono);
+  color: var(--m-soft);
+}
+.m-tile.made .m-tile-n {
+  background: rgba(29, 29, 31, 0.62);
+  color: #fff;
+}
+.m-mark {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.m-mark.fix {
+  background: var(--m-attn);
+}
+.m-mark.ok {
+  background: var(--m-ok);
+}
+.m-mark.inline {
+  position: static;
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+.m-tile-slides {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  padding: 2px 7px;
+  border-radius: var(--m-r-pill);
+  background: rgba(29, 29, 31, 0.62);
+  color: #fff;
+  font: 500 10.5px var(--m-mono);
+}
+
+/* The request box: a message box at the bottom centre. */
+.m-ask-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  width: min(660px, calc(100cqw - 32px));
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.m-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 12px 10px 20px;
+  background: var(--m-ground);
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-panel);
+  box-shadow: 0 8px 30px var(--m-shade);
+  transition: border-color 0.35s ease;
+  animation: m-rise 0.6s ease 0.2s both;
+}
+.m-ask:focus-within {
+  border-color: var(--m-ink);
+}
+.m-ask textarea {
+  display: block;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 8px 0 0;
+  resize: none;
+  color: var(--m-ink);
+  font: 400 15.5px/1.5 var(--m-font);
+}
+.m-ask-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.m-ask textarea.ar {
+  font-family: var(--m-ar);
+  font-size: 16px;
+}
+.m-ask textarea::placeholder,
+.m-panel textarea::placeholder,
+.m-panel input::placeholder {
+  color: var(--m-soft);
+  opacity: 1;
+}
+.m-ask-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: -6px;
+}
+.month-screen .m-send {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--m-blue);
+  color: var(--m-on-blue);
+}
+.month-screen .m-send:disabled {
+  background: var(--m-surface);
+  color: var(--m-soft);
+}
+.m-answer {
+  align-self: center;
+  max-width: 100%;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px 9px 16px;
+  background: var(--m-surface);
+  border-radius: 14px;
+  color: var(--m-ink);
+  font-size: 13.5px;
+  animation: m-rise 0.6s ease both;
+}
+.m-answer > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.month-screen .m-answer button,
+.month-screen .m-x {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--m-soft);
+}
+.month-screen .m-answer button {
+  width: 20px;
+  height: 20px;
+}
+.month-screen .m-x:hover,
+.month-screen .m-answer button:hover {
+  background: var(--m-surface);
+  color: var(--m-ink);
+}
+
+/* ── The selected tile's panel ── */
+@keyframes m-panel-in {
+  from {
+    margin-right: calc(var(--m-panel) * -1);
+    opacity: 0;
+  }
+}
+.m-panel {
+  flex: none;
+  width: var(--m-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 24px 28px;
+  overflow-y: auto;
+  border-left: 1px solid var(--m-line);
+  background: var(--m-ground);
+  animation: m-panel-in 0.45s var(--m-ease) both;
+  scrollbar-width: thin;
+  scrollbar-color: var(--m-dash) transparent;
+}
+.m-panel > * {
+  flex: none;
+}
+.m-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.m-panel-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.m-panel-head p {
+  margin: 4px 0 0;
+  color: var(--m-soft);
+  font-size: 13px;
+}
+.m-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 7px;
+  font: 500 11px var(--m-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--m-soft);
+}
+.m-comment {
+  padding: 12px 14px;
+  border-radius: var(--m-r-control);
+  background: var(--m-attn-soft);
+}
+.m-comment .m-label {
+  color: var(--m-attn);
+}
+.m-comment p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--m-ink);
+}
+.m-comment p + p {
+  margin-top: 6px;
+}
+.m-comment p.ar {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.m-comment small {
+  color: var(--m-soft);
+}
+.m-comment.done {
+  background: var(--m-surface);
+}
+.m-comment.done .m-label {
+  color: var(--m-soft);
+}
+.m-approved {
+  margin: 0;
+  font-size: 13px;
+  color: var(--m-body);
+}
+.m-wrong-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m-fix,
+.m-remember {
+  margin: 10px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--m-body);
+  animation: m-rise 0.6s ease both;
+}
+.m-remember {
+  color: var(--m-soft);
+  display: block;
+}
+.m-edit,
+.m-field {
+  position: relative;
+  padding: 12px 14px;
+  border: 1px solid var(--m-line);
+  border-radius: var(--m-r-control);
+  transition: border-color 0.35s ease;
+}
+.m-edit:focus-within,
+.m-field:focus-within {
+  border-color: var(--m-blue);
+}
+.m-edit:focus-within .m-label,
+.m-field:focus-within .m-label {
+  color: var(--m-blue);
+}
+.m-panel textarea,
+.m-panel input {
+  display: block;
+  width: 100%;
+  padding: 0;
+  resize: none;
+  color: var(--m-ink);
+  font: 400 14.5px/1.5 var(--m-font);
+}
+.m-panel textarea.ar,
+.m-panel input.ar {
+  font-family: var(--m-ar);
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.m-field.failed {
+  border-color: var(--m-attn);
+}
+.m-field-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 500 10.5px var(--m-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--m-soft);
+}
+.m-field-state.ok {
+  color: var(--m-ok);
+}
+.m-edit > .m-field-state {
+  margin-top: 6px;
+}
+.m-field-fail {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--m-attn);
+}
+.m-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+.month-screen .m-row .m-btn {
+  height: 42px;
+}
+.month-screen .m-more-tools {
+  align-self: flex-start;
+  font-size: 13px;
+}
+
+/* ── Drawers: the brand kit, a tool to confirm (outside .month-screen: what they hold keeps its own look) ── */
+.m-drawer-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  font-family: var(--m-font);
+}
+.m-layer .m-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: var(--m-scrim);
+  cursor: default;
+  animation: m-fade 0.35s ease both;
+}
+.m-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(500px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--m-ground);
+  color: var(--m-ink);
+  border-left: 1px solid var(--m-line);
+  animation: m-rise 0.45s var(--m-ease) both;
+}
+.m-drawer > header {
+  flex: none;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--m-line);
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.m-layer .m-x {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--m-soft);
+  cursor: pointer;
+}
+.m-layer .m-x:hover {
+  background: var(--m-surface);
+  color: var(--m-ink);
+}
+.m-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 40px;
+}
+.m-drawer-body .kit-column {
+  position: static;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+/* ── A narrower window: the headline sits above the grid ── */
+@container (max-width: 980px) {
+  .m-compose {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    overflow-y: auto;
+    padding-bottom: calc(var(--m-ask) + 12px);
+  }
+  .m-hello {
+    width: min(540px, 100%);
+    align-self: center;
+    padding: 0 0 10px;
+    flex: none;
+  }
+  .m-hello h1 {
+    font-size: clamp(26px, 6.4cqw, 40px);
+    margin-bottom: 14px;
+  }
+  .m-suggest {
+    margin-bottom: 12px;
+  }
+  .m-grid-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* ── A phone: the same three columns; the panel is a sheet from the bottom ── */
+@media (max-width: 760px) {
+  /* The helper is in the menu here ("Ask AI"): its floating button would sit on the request box. */
+  body:has(.month-screen) .help-fab {
+    display: none;
+  }
+  .m-top {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .m-logo {
+    height: 12px;
+    margin-right: 0;
+  }
+  .m-count,
+  .month-screen .m-wide {
+    display: none;
+  }
+  .month-screen .m-pop-list .m-phone {
+    display: flex;
+  }
+  .m-pill-text {
+    max-width: 84px;
+  }
+  .month-screen .m-pill {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .m-main {
+    position: relative;
+  }
+  .m-compose {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .m-ask-wrap {
+    bottom: 12px;
+  }
+  .m-ask {
+    padding: 12px 10px 10px 16px;
+  }
+  .m-ask-chips {
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 5px;
+  }
+  .m-ask-chips .m-chip {
+    padding: 0 10px;
+  }
+  .m-ask-chips .m-chip > svg {
+    display: none;
+  }
+  @keyframes m-sheet-in {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+  .m-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    width: auto;
+    max-height: 62dvh;
+    border-left: 0;
+    border-top: 1px solid var(--m-line);
+    border-radius: var(--m-r-panel) var(--m-r-panel) 0 0;
+    box-shadow: 0 -12px 40px var(--m-shade);
+    padding: 18px 16px 24px;
+    animation: m-sheet-in 0.45s var(--m-ease) both;
+  }
+  .with-panel .m-ask-wrap {
+    display: none;
+  }
+}
+
+/* The studio's helper sits at the edge: there is no left rail on this screen. */
+body:has(.month-screen) .help-fab {
+  left: 20px;
+}
+
+/* ── On the studio's other pages (Months, Styles, Admin…): the way back to the month's grid ── */
+.month-back {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  margin: 0 0 18px;
+  padding: 0 14px;
+  border: 1px solid var(--line, #e8e8ed);
+  border-radius: 100px;
+  background: transparent;
+  color: inherit;
+  font: 600 13px "Inter", sans-serif;
+  cursor: pointer;
+  transition: border-color 0.35s ease;
+}
+.month-back:hover {
+  border-color: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .month-back,
+  .m-layer .m-scrim,
+  .m-layer .m-drawer,
+  .month-screen *,
+  .month-screen *::before,
+  .month-screen *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

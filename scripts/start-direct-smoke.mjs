@@ -1,6 +1,9 @@
 /**
  * A browser smoke test of Start's four options and the two direct-to-Studio routes in headless
- * Chromium: the built app (dist/client, from `npm run build`) is served statically with the
+ * Chromium. Since the Month screen became the studio for everyone, the four-stage workflow is an
+ * admin's fallback: the walk opens it from the Month screen's menu ("Advanced workflow"). It ends
+ * on the Month screen itself, whose "Pictures" chip opens the same selection dialog and lands the
+ * new card in the month's grid. The built app (dist/client, from `npm run build`) is served statically with the
  * studio's answers mocked (a signed-in admin, one client, one month with one post, a Drive listing
  * with pictures and two clips). It checks that Start shows exactly four cards of one size with the
  * same buttons, that "Create or edit video" opens the selection dialog with the client's Drive,
@@ -255,10 +258,14 @@ async function newPage(width, height) {
   return page;
 }
 
-/** Opens the workflow on Start: the month has a plan, so it opens on Plan and the rail goes back to Start. */
+/** Opens the workflow on Start, as an admin does now: the Month screen's menu, "Advanced workflow". */
 async function openStart(page) {
   await page.goto(`${url}/?client=c1&month=2026-10`, { waitUntil: "networkidle" });
   const flow = page.locator(".journey.flow");
+  await page.locator(".month-screen").waitFor({ state: "visible", timeout: 20000 });
+  if (await flow.count()) errors.push("The workflow opened by itself: the Month screen should be the studio.");
+  await page.locator(".month-screen .m-more .m-pill").click();
+  await page.locator(".m-more .m-pop-list button", { hasText: "Advanced workflow" }).click();
   await flow.waitFor({ state: "visible", timeout: 20000 });
   const start = flow.locator(".flow-stage", { hasText: "Start" }).first();
   if (await start.isVisible().catch(() => false)) await start.click();
@@ -358,6 +365,32 @@ try {
 } catch (e) {
   errors.push(`The desktop flow stopped: ${e instanceof Error ? e.message : String(e)}`);
   await desktop.screenshot({ path: join(outDir, "failed-1440.png") }).catch(() => undefined);
+}
+
+// The Month screen's own "Pictures" chip: the same selection dialog; the new card lands in the month's grid, selected.
+const monthPage = await newPage(1440, 900);
+try {
+  await monthPage.goto(`${url}/?client=c1&month=2026-10`, { waitUntil: "networkidle" });
+  await monthPage.locator(".month-screen").waitFor({ state: "visible", timeout: 20000 });
+  await monthPage.locator(".m-grid .m-tile[data-post]").first().waitFor({ state: "visible", timeout: 20000 });
+  const before = await monthPage.locator(".m-grid .m-tile[data-post]").count();
+  const intakes = sent.intake.length;
+  await monthPage.locator(".m-ask .m-chip", { hasText: "Pictures" }).click();
+  const dialog = monthPage.locator(".media-dialog");
+  await dialog.waitFor({ state: "visible", timeout: 10000 });
+  await dialog.locator(".media-thumb").first().waitFor({ state: "visible", timeout: 10000 });
+  await dialog.locator(".media-thumb", { hasText: "Rose latte" }).click();
+  await dialog.getByRole("button", { name: /Create 1 card/ }).click();
+  await monthPage.waitForFunction((n) => document.querySelectorAll(".m-grid .m-tile[data-post]").length === n + 1, before, { timeout: 20000 });
+  await monthPage.locator(".m-panel").waitFor({ state: "visible", timeout: 10000 }).catch(() => errors.push("The picture added from the Month screen did not open as the selected tile."));
+  result.monthIntake = { requests: sent.intake.length - intakes, last: sent.intake.at(-1), tiles: await monthPage.locator(".m-grid .m-tile[data-post]").count(), workflow: await monthPage.locator(".journey.flow").count() };
+  if (result.monthIntake.requests !== 1 || result.monthIntake.last.kind !== "images" || result.monthIntake.last.batch !== "b1" || JSON.stringify(result.monthIntake.last.files) !== JSON.stringify([{ from: "drive", id: "d-rose" }])) errors.push(`The Month screen's Pictures chip sent ${JSON.stringify(result.monthIntake.last)}.`);
+  if (result.monthIntake.workflow) errors.push("Adding a picture from the Month screen opened the old workflow.");
+  await monthPage.waitForTimeout(700);
+  await monthPage.screenshot({ path: join(outDir, "month-1440-picture-added.png") });
+} catch (e) {
+  errors.push(`The Month screen's picture flow stopped: ${e instanceof Error ? e.message : String(e)}`);
+  await monthPage.screenshot({ path: join(outDir, "failed-month.png") }).catch(() => undefined);
 }
 
 // 390 px: the four cards stack, no sideways scroll; the dialog fits.

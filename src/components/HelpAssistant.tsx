@@ -59,6 +59,12 @@ function loadTurns(): Turn[] {
 export default function HelpAssistant({ user }: { user: User }) {
   const admin = user.role === "admin";
   const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).get("help") === "inbox" && admin);
+  // The Month screen's menu opens the assistant too (on a phone its floating button is not drawn there).
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener("lsm-help-open", show);
+    return () => window.removeEventListener("lsm-help-open", show);
+  }, []);
   const [tab, setTab] = useState<"ask" | "requests">(() => (new URLSearchParams(window.location.search).get("help") === "inbox" && admin ? "requests" : "ask"));
   const [turns, setTurns] = useState<Turn[]>(loadTurns);
   const [text, setText] = useState("");

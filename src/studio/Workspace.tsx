@@ -59,6 +59,8 @@ import StyleScreen from "./StyleGallery";
 import { askNotifications, chime, notify } from "@/lib/celebrate";
 import { PanelLeft } from "lucide-react";
 import { useBatch } from "./useBatch";
+import { fillGridProducts, planFromGrid } from "./planCalls";
+import MonthScreen from "./month/MonthScreen";
 import { ACCEPTED_TYPES, MAX_UPLOAD_BYTES } from "./constants";
 import type { EngineInfo } from "./ConnectionDialog";
 const AdminView = lazyScreen(() => import("./AdminView"));
@@ -91,6 +93,15 @@ const JOURNEY_OPEN_KEY = "lsm-journey-open";
 function journeyOpen(): boolean {
   try {
     return sessionStorage.getItem(JOURNEY_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+/** An admin chose "Advanced workflow" (the four-stage workflow and the old board) in this tab; a refresh keeps them there. */
+const ADVANCED_KEY = "lsm-advanced";
+function advancedOpen(): boolean {
+  try {
+    return sessionStorage.getItem(ADVANCED_KEY) === "1";
   } catch {
     return false;
   }
@@ -286,6 +297,24 @@ function StudioWorkspace({
   const [themeRefs, setThemeRefs] = useState<{ id: string; name: string | null }[]>([]);
   const { batch, sources, tasks, active, open, close, refresh, action, remove } = useBatch();
   const [journey, setJourney] = useState(() => (!journeyDone() || journeyOpen()) && !pageAt());
+  /**
+   * The studio is the Month screen for everyone. The four-stage workflow and the old board open
+   * only for an admin who asked for them ("Advanced workflow" in the Month screen's menu).
+   */
+  const [advanced, setAdvanced] = useState(() => user.role === "admin" && advancedOpen());
+  const openAdvanced = (on: boolean) => {
+    try {
+      if (on) sessionStorage.setItem(ADVANCED_KEY, "1");
+      else sessionStorage.removeItem(ADVANCED_KEY);
+    } catch {
+      /* private mode */
+    }
+    setAdvanced(on && user.role === "admin");
+    if (on) setFlowStage(0);
+    setJourney(on);
+  };
+  /** A post another screen asked the Month screen to open (a Team message's card). */
+  const [monthFocus, setMonthFocus] = useState<{ index: number; at: number } | null>(null);
   /** A preview deployment: a strip says that no picture is made here. */
   const [previewMode, setPreviewMode] = useState(false);
   /** The brand kit panel beside the posts: folded away once a month has pictures, unless the team opened it. */
@@ -839,7 +868,7 @@ function StudioWorkspace({
   /** A grid's posts get their products by themselves: earlier months' or the client's Drive photos. */
   async function fillProducts(id: string) {
     try {
-      const r = await post<{ filled: { index: number; product: string; source: string }[] }>("/api/studio/posts/products/fill", { batch: id });
+      const r = { filled: await fillGridProducts(id) };
       if (r.filled.length) {
         await refresh();
         toast.success(
@@ -863,13 +892,7 @@ function StudioWorkspace({
     setBusy("grid");
     try {
       const id = await ensurePlan();
-      const r = await post<{ plan: Post[] }>("/api/studio/posts/grid-ideas", {
-        batch: id,
-        ref: refId,
-        notes: notes || undefined,
-        count: count ?? shownSettings.postCount,
-        force: force || undefined,
-      });
+      const r = { plan: await planFromGrid(id, refId, { notes, count: count ?? shownSettings.postCount, force }) };
       await refresh();
       // Posts planned again over the grid are not asked about first: the message says where the earlier plan is kept.
       const again = force && plan.length > 0;
@@ -1459,6 +1482,7 @@ function StudioWorkspace({
           }
         }
         setPage("studio");
+        if (post) setMonthFocus({ index: post, at: Date.now() });
         if (team.layout === "full") team.setLayout("panel");
         let tries = 0;
         const scroll = () => {
@@ -1708,6 +1732,119 @@ function StudioWorkspace({
         })()
       : undefined;
   const running = batch?.state === "running" || active;
+  /** The Month screen is the studio: one screen for every user, without the left rail. */
+  const monthView = !advanced && page === "studio" && !!client;
+  /** The side panel's content (products, occasions, the Analysis, the brand kit): beside the old board, and in the Month screen's drawer. */
+  const kitColumn = client ? (
+              <div className="kit-column">
+              <MonthPanel
+                products={sources.filter((s) => (s.kind ?? "product") === "product")}
+                sourceUrl={(id) => sourceUrl(id)}
+                onUpload={() => document.getElementById("plan-upload-products")?.click()}
+                onRemoveProduct={(id) => void removeProduct(id)}
+                busy={busy === "upload"}
+                notes={monthNotes}
+                onNotes={setMonthNotes}
+                gridRef={config?.gridRef ?? null}
+                onClearGrid={() => void clearGrid()}
+                versions={batch ? <MonthVersions batchId={batch.id} plannedAt={config?.plannedAt} overlay={overlaySpec} logoSrc={logoSrc} onRestored={refresh} /> : null}
+              />
+              {/* Two inputs of the plan whose only editors were on the retired journey: the month's occasions and the client's Analysis. */}
+              {batch && <MonthOccasions month={month} plan={plan} count={shownSettings.postCount} config={config} batchId={batch.id} onOccasions={(occasions) => void updateSettings({ occasions })} refresh={refresh} />}
+              <ProfileBar key={client.id} client={client} onClientsChanged={setClients} />
+              <BrandPanel
+                client={client}
+                onClientsChanged={setClients}
+                themes={themes}
+                theme={themeId}
+                onTheme={(id) => void updateSettings({ theme: id })}
+                onThemesChanged={setThemes}
+                settings={shownSettings}
+                models={models}
+                onSettings={(patch) => void updateSettings(patch)}
+                locked={running}
+                ambassadors={ambassadors}
+                onAmbassadorsChanged={setAmbassadors}
+                cast={castIds}
+                onCast={(ids) => void updateSettings({ ambassadors: ids })}
+                isAdmin={isAdmin}
+              />
+              </div>
+  ) : null;
+  /** The cards of the old board. On the Month screen it stays mounted out of sight: the Text studio, Animate and Video open from it. */
+  const planView = client ? (
+                <PlanView
+                toolbar={toolsOpen}
+                notes={monthNotes}
+                monthLanguage={config?.language}
+                wordsRequest={wordsRequest}
+                batchId={batch?.id ?? null}
+                onRefresh={refresh}
+                onDiscuss={batch ? discussPost : undefined}
+                outputThumb={outputThumb}
+                onStyles={assignStyles}
+                client={client}
+                month={month}
+                onMonth={setMonth}
+                grids={gridsOf(clientId, month).map((b) => ({ id: b.id, name: b.name }))}
+                gridId={batch?.id ?? null}
+                onGrid={pickGrid}
+                onNewGrid={() => newGrid().then(() => undefined)}
+                plan={plan}
+                postCount={shownSettings.postCount}
+                format={shownSettings.format}
+                tasks={tasks}
+                sources={sources}
+                running={running}
+                busy={busy}
+                exporting={exporting}
+                sourceUrl={(id) => sourceUrl(id)}
+                outputUrl={outputUrl}
+                overlay={overlaySpec}
+                logoSrc={logoSrc}
+                showOverlay={showOverlay}
+                onShowOverlay={setShowOverlay}
+                themeRefs={themeRefs}
+                revision={config ?? null}
+                requested={requested}
+                fileBase={`${client.slug}_${month}`}
+                palette={themes.find((x) => x.id === themeId)?.palette ?? []}
+                onClientsChanged={setClients}
+                onUploadProducts={(files) => void uploadProducts(files)}
+                onGenerateIdeas={(notes) => void generateIdeas(notes)}
+                onNewIdea={(i) => void newIdea(i)}
+                onPostCount={(n) => void updateSettings({ postCount: n })}
+                onSavePlan={(p) => savePlan(p)}
+                saveStatus={saveStatus}
+                onRetrySave={() => void retrySave()}
+                perPicture={rateFor(shownSettings.model)?.[shownSettings.size] ?? 0}
+                onAccept={acceptPost}
+                onGeneratePosts={(i, r) => void generatePosts(i, r, true, false, !!r && i?.length === 1)}
+                onCreate={() => {
+                  setFlowStage(0);
+                  setJourney(true);
+                }}
+                admin={user.role === "admin"}
+                onEdit={openEditor}
+                onPhotoStudio={openPhotoStudio}
+                onExport={() => void exportMonth()}
+                onExportPdf={() => void exportFeedPdf()}
+                typography={typography}
+                onFix={fixPost}
+                onRestorePicture={restorePicture}
+                onDeletePlan={() => void deletePlan()}
+                paused={batch?.state === "paused" ? batch.last_error || "The engine paused this month." : null}
+                themeChanged={(() => {
+                  const t = themes.find((x) => x.id === themeId);
+                  return !!t && t.updated > (config?.plannedAt ?? 0);
+                })()}
+                onResume={() => void resumeMonth()}
+                resumeLabel={budgetPaused ? "Approve and continue" : "Resume"}
+                approvals={config?.approvals}
+                onRefit={refitPosts}
+                rewriting={rewriting}
+                />
+  ) : null;
 
   return (
     <div className="studio">
@@ -1717,6 +1854,7 @@ function StudioWorkspace({
           Preview: image and video generation is blocked at the server. With no key connected, planning and analysis answer from demo fixtures (free){isAdmin ? "; if you add a Google or OpenAI key in Connection, those text calls are billed by that provider." : "."}
         </div>
       )}
+      {!monthView && (
       <Sidebar
         page={page}
         pendingStyles={pendingStyles}
@@ -1736,7 +1874,77 @@ function StudioWorkspace({
         onClient={setClientId}
         onClientsChanged={setClients}
       />
+      )}
+      {monthView && client ? (
+        <>
+          <MonthScreen
+            user={user}
+            clients={clients.filter((c) => c.status === "active")}
+            client={client}
+            onClient={setClientId}
+            month={month}
+            onMonth={setMonth}
+            batchId={batch?.id ?? null}
+            config={config}
+            plan={plan}
+            tasks={tasks}
+            products={sources.filter((x) => (x.kind ?? "product") === "product").length}
+            previousMonth={previousMonth}
+            loading={!!planOf(clientId, month) && !batch && openFailed !== planOf(clientId, month)?.id}
+            onRetryOpen={!batch && !!openFailed && openFailed === planOf(clientId, month)?.id ? () => openMonth(openFailed) : undefined}
+            running={running}
+            paused={batch?.state === "paused" ? batch.last_error || "Something stopped them." : null}
+            onResume={() => void resumeMonth()}
+            engineReady={engineConnected}
+            onEngine={askForEngine}
+            overlay={overlaySpec}
+            logoSrc={logoSrc}
+            outputThumb={outputThumb}
+            outputUrl={outputUrl}
+            flagsOf={flagsOf}
+            ensurePlan={ensurePlan}
+            refresh={async () => {
+              await refresh();
+            }}
+            onContinue={continueMonth}
+            onGenerate={(indexes, again, retake) => generatePosts(indexes, again, false, false, !!retake)}
+            onSavePlan={savePlan}
+            onRevise={async (id, edit) => {
+              try {
+                await action("revise", { id, edit });
+                return true;
+              } catch (e) {
+                toast.error(`The change was not started: ${(e as Error).message}`);
+                return false;
+              }
+            }}
+            onRestorePicture={restorePicture}
+            onShare={() => void shareMonth()}
+            onExport={() => void exportMonth()}
+            exporting={exporting}
+            exportNote={exportNote}
+            onFeedPdf={() => void exportFeedPdf()}
+            onNotes={(notes) => void updateSettings({ notes })}
+            onOpenEditor={(i) => openEditor(i)}
+            kit={kitColumn}
+            onPage={setPage}
+            onAdvanced={isAdmin ? () => openAdvanced(true) : undefined}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onSignOut={() => void signOut()}
+            teamUnread={team.unread}
+            pendingApprovals={pendingStyles}
+            focus={monthFocus}
+          />
+          <div className="studio-hidden">{planView}</div>
+        </>
+      ) : (
       <main>
+        {!advanced && page !== "studio" && page !== "team" && client && (
+          <button type="button" className="month-back" onClick={() => setPage("studio")} title="Back to the month's grid">
+            ‹ Back to {client.name} · {monthLabel(month)}
+          </button>
+        )}
         {page === "admin" ? (
           <>
             <div className="workspace-head">
@@ -1861,6 +2069,11 @@ function StudioWorkspace({
                 </div>
                 <span className="studio-rail-right">
                   {previewMode && <span className="flow-sample-pill">Sample data (fictional)</span>}
+                  {advanced && (
+                    <button type="button" className="text-button" onClick={() => openAdvanced(false)} title="Leave the advanced workflow for the month's grid">
+                      Back to the month screen
+                    </button>
+                  )}
                   <BrandChip client={client} ambassadors={ambassadors} onOpen={() => setKitOpen(true)} />
                 </span>
               </nav>
@@ -1980,40 +2193,7 @@ function StudioWorkspace({
             )}
             <div className={`workbench posts-workbench ${kitShown ? "" : "kit-closed"}`}>
               {kitShown ? (
-              <div className="kit-column">
-              <MonthPanel
-                products={sources.filter((s) => (s.kind ?? "product") === "product")}
-                sourceUrl={(id) => sourceUrl(id)}
-                onUpload={() => document.getElementById("plan-upload-products")?.click()}
-                onRemoveProduct={(id) => void removeProduct(id)}
-                busy={busy === "upload"}
-                notes={monthNotes}
-                onNotes={setMonthNotes}
-                gridRef={config?.gridRef ?? null}
-                onClearGrid={() => void clearGrid()}
-                versions={batch ? <MonthVersions batchId={batch.id} plannedAt={config?.plannedAt} overlay={overlaySpec} logoSrc={logoSrc} onRestored={refresh} /> : null}
-              />
-              {/* Two inputs of the plan whose only editors were on the retired journey: the month's occasions and the client's Analysis. */}
-              {batch && <MonthOccasions month={month} plan={plan} count={shownSettings.postCount} config={config} batchId={batch.id} onOccasions={(occasions) => void updateSettings({ occasions })} refresh={refresh} />}
-              <ProfileBar key={client.id} client={client} onClientsChanged={setClients} />
-              <BrandPanel
-                client={client}
-                onClientsChanged={setClients}
-                themes={themes}
-                theme={themeId}
-                onTheme={(id) => void updateSettings({ theme: id })}
-                onThemesChanged={setThemes}
-                settings={shownSettings}
-                models={models}
-                onSettings={(patch) => void updateSettings(patch)}
-                locked={running}
-                ambassadors={ambassadors}
-                onAmbassadorsChanged={setAmbassadors}
-                cast={castIds}
-                onCast={(ids) => void updateSettings({ ambassadors: ids })}
-                isAdmin={isAdmin}
-              />
-              </div>
+              kitColumn
               ) : (
                 <button type="button" className="kit-rail" onClick={() => setKitOpen(true)} title="Open the side panel: products, notes, earlier versions and the brand kit">
                   <PanelLeft size={16} />
@@ -2045,77 +2225,7 @@ function StudioWorkspace({
                   </div>
                 )}
                 <div className={studioTab !== "posts" ? "studio-hidden" : ""}>
-                <PlanView
-                toolbar={toolsOpen}
-                notes={monthNotes}
-                monthLanguage={config?.language}
-                wordsRequest={wordsRequest}
-                batchId={batch?.id ?? null}
-                onRefresh={refresh}
-                onDiscuss={batch ? discussPost : undefined}
-                outputThumb={outputThumb}
-                onStyles={assignStyles}
-                client={client}
-                month={month}
-                onMonth={setMonth}
-                grids={gridsOf(clientId, month).map((b) => ({ id: b.id, name: b.name }))}
-                gridId={batch?.id ?? null}
-                onGrid={pickGrid}
-                onNewGrid={() => newGrid().then(() => undefined)}
-                plan={plan}
-                postCount={shownSettings.postCount}
-                format={shownSettings.format}
-                tasks={tasks}
-                sources={sources}
-                running={running}
-                busy={busy}
-                exporting={exporting}
-                sourceUrl={(id) => sourceUrl(id)}
-                outputUrl={outputUrl}
-                overlay={overlaySpec}
-                logoSrc={logoSrc}
-                showOverlay={showOverlay}
-                onShowOverlay={setShowOverlay}
-                themeRefs={themeRefs}
-                revision={config ?? null}
-                requested={requested}
-                fileBase={`${client.slug}_${month}`}
-                palette={themes.find((x) => x.id === themeId)?.palette ?? []}
-                onClientsChanged={setClients}
-                onUploadProducts={(files) => void uploadProducts(files)}
-                onGenerateIdeas={(notes) => void generateIdeas(notes)}
-                onNewIdea={(i) => void newIdea(i)}
-                onPostCount={(n) => void updateSettings({ postCount: n })}
-                onSavePlan={(p) => savePlan(p)}
-                saveStatus={saveStatus}
-                onRetrySave={() => void retrySave()}
-                perPicture={rateFor(shownSettings.model)?.[shownSettings.size] ?? 0}
-                onAccept={acceptPost}
-                onGeneratePosts={(i, r) => void generatePosts(i, r, true, false, !!r && i?.length === 1)}
-                onCreate={() => {
-                  setFlowStage(0);
-                  setJourney(true);
-                }}
-                admin={user.role === "admin"}
-                onEdit={openEditor}
-                onPhotoStudio={openPhotoStudio}
-                onExport={() => void exportMonth()}
-                onExportPdf={() => void exportFeedPdf()}
-                typography={typography}
-                onFix={fixPost}
-                onRestorePicture={restorePicture}
-                onDeletePlan={() => void deletePlan()}
-                paused={batch?.state === "paused" ? batch.last_error || "The engine paused this month." : null}
-                themeChanged={(() => {
-                  const t = themes.find((x) => x.id === themeId);
-                  return !!t && t.updated > (config?.plannedAt ?? 0);
-                })()}
-                onResume={() => void resumeMonth()}
-                resumeLabel={budgetPaused ? "Approve and continue" : "Resume"}
-                approvals={config?.approvals}
-                onRefit={refitPosts}
-                rewriting={rewriting}
-                />
+                {planView}
                 </div>
               </div>
             </div>
@@ -2126,10 +2236,11 @@ function StudioWorkspace({
           <span>Every post is reviewed by a designer before publishing.</span>
         </footer>
       </main>
+      )}
       <TeamDock />
-      {page !== "team" && <TeamFab />}
+      {page !== "team" && !monthView && <TeamFab />}
 
-      {journey && stateReady && client && (
+      {advanced && journey && stateReady && client && (
         <Flow
           initialStage={flowStage ?? undefined}
           cast={ambassadors.filter((a) => castIds.includes(a.id))}
