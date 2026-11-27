@@ -285,6 +285,8 @@ function StudioWorkspace({
   /** The art director's proposal for the client's comments, shown before anything is saved. */
   const [clientPreview, setClientPreview] = useState<ClientChangePreview[] | null>(null);
   const [busy, setBusy] = useState("");
+  /** Posts the last Make left out, each with its reason. */
+  const [notMade, setNotMade] = useState<{ index: number; why: string; kind: "product" | "offer" | "blocked" }[]>([]);
   const [exporting, setExporting] = useState(false);
   /** Where the running export is ("3 of 6", "Packing 40%"), shown on the Export button. */
   const [exportNote, setExportNote] = useState("");
@@ -577,7 +579,12 @@ function StudioWorkspace({
   const draftSize = (draftSettings as { campaignSize?: CampaignSize }).campaignSize;
 
   /** The month's plan, created on first use. */
-  async function ensurePlan(): Promise<string> {
+  /**
+   * `plain`: the month starts from the brand kit alone. The Month screen asks for this: a new month
+   * used to take the client's last theme, so a September request came out with the winter
+   * campaign's pine branches and lights (27 Nov). "Like last month" continues a look on purpose.
+   */
+  async function ensurePlan(plain = false): Promise<string> {
     if (batch) return batch.id;
     if (!client) throw new Error("Pick a client first.");
     const existing = planOf(client.id, month);
@@ -586,7 +593,7 @@ function StudioWorkspace({
       return existing.id;
     }
     const cfg = postConfig(client.id, month, {
-      theme: themeId || undefined,
+      theme: plain ? undefined : themeId || undefined,
       model: shownSettings.model || undefined,
       format: shownSettings.format,
       ratio: shownSettings.format,
@@ -1035,6 +1042,12 @@ function StudioWorkspace({
         toast.success(`Test post ${indexes![0]} generating${r.draft ? " at 1K" : ""}. It is checked automatically when it arrives.`);
       else if (r.planned && one !== null && r.paid !== 0) toast.success(`Post ${one}: one paid picture is being made.${kept ? " The current picture stays under Versions." : ""}`);
       else if (r.planned) toast.success(`${r.planned} post${r.planned > 1 ? "s" : ""} generating.`);
+      // The reasons stay with the month after the toasts have gone: the Month screen says them beside "still to make".
+      setNotMade([
+        ...(r.missingProduct ?? []).map((m) => ({ index: m.index, why: `there is no photo of "${displayName(m.product)}"`, kind: "product" as const })),
+        ...(r.skipped ?? []).map((index) => ({ index, why: "the offer's products and price are not filled in", kind: "offer" as const })),
+        ...(r.blocked ?? []).map((x) => ({ index: x.index, why: x.why, kind: "blocked" as const })),
+      ]);
       if (r.missingProduct?.length)
         toast.warning(
           `Not generated, the product photo is missing: ${r.missingProduct.map((m) => `post ${m.index} (${m.product})`).join(", ")}. Upload it, or pick another product on the post.`,
@@ -1902,7 +1915,8 @@ function StudioWorkspace({
             outputThumb={outputThumb}
             outputUrl={outputUrl}
             flagsOf={flagsOf}
-            ensurePlan={ensurePlan}
+            ensurePlan={() => ensurePlan(true)}
+            notMade={notMade}
             refresh={async () => {
               await refresh();
             }}

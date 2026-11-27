@@ -97,6 +97,8 @@ export interface MonthScreenProps {
   /** The review's hard faults on a finished picture. */
   flagsOf: (t: Task) => PostFlag[];
   ensurePlan: () => Promise<string>;
+  /** Posts the last Make left out, each with its reason (no photo of its product, an unfilled offer, a conflict). */
+  notMade?: { index: number; why: string; kind: "product" | "offer" | "blocked" }[];
   refresh: () => Promise<void>;
   /** This month started from the last one (its look, colours and products). */
   onContinue: () => Promise<void>;
@@ -285,6 +287,10 @@ function Month(p: MonthScreenProps) {
   const finishPlan = async (id: string, run: PlanningRun) => {
     await live.current.refresh();
     show("scenes", run.at, run.count);
+    // Each post's product gets its photo by itself (an earlier month's, or the client's Drive): a post
+    // whose product had none was left unmade without a word (27 Nov).
+    await fillGridProducts(id).catch(() => undefined);
+    await live.current.refresh();
     // A month with no look to write scenes from has none: the idea alone makes the picture.
     await writePostScenes(id).catch(() => undefined);
     await live.current.refresh();
@@ -546,6 +552,8 @@ function Month(p: MonthScreenProps) {
     return () => cancelAnimationFrame(t);
   }, []);
   const known = knownLine(client, { products: p.products, lastMonth: p.previousMonth });
+  /** The posts the last Make left out that still have no picture, with why. */
+  const leftOut = (p.notMade ?? []).filter((x) => counts.remainingPosts.includes(x.index));
   const planning = !!phase;
   /** The one line under the top bar: what is happening, or the one thing to do about the month. */
   const status: { text: string; busy?: boolean; action?: { label: string; run: () => void } } | null = p.onRetryOpen
@@ -561,7 +569,9 @@ function Month(p: MonthScreenProps) {
               ? { text: "Pictures cannot be made yet: nothing is connected to make them.", action: { label: "Connect", run: p.onEngine } }
               : { text: "Pictures cannot be made yet. Ask an admin to connect the studio." }
             : !empty && counts.remaining > 0 && !planning
-              ? { text: `${counts.remaining} picture${counts.remaining === 1 ? " is" : "s are"} still to make.`, action: { label: counts.remaining === 1 ? "Make it" : "Make them", run: () => void makeAll() } }
+              ? leftOut.length
+                ? { text: `Post ${leftOut[0].index} was not made: ${leftOut[0].why}.${leftOut.length > 1 ? ` ${leftOut.length - 1} more like it.` : ""}`, action: { label: `Open post ${leftOut[0].index}`, run: () => setSelected(leftOut[0].index) } }
+                : { text: `${counts.remaining} picture${counts.remaining === 1 ? " is" : "s are"} still to make.`, action: { label: counts.remaining === 1 ? "Make it" : "Make them", run: () => void makeAll() } }
               : null;
 
   const placeholder = planning
