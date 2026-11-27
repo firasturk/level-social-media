@@ -11,7 +11,7 @@ import { all, first, run, now, uuid } from "./db";
 import { fingerprint, postReferenceKeys, traceEvent } from "./trace";
 import { HiggsfieldClient, downloadImage, type GenerationJob } from "./higgsfield";
 import { manualQA, reviewWithGoogle, reviewWithOpenAI } from "./review";
-import { facesIn, fixNote, parsePostReview, parsePreflight, POST_REVIEW_SCHEMA, postReviewInstruction, PREFLIGHT_SCHEMA, preflightInstruction, splitFindings, type FlagKind } from "@shared/qa";
+import { facesIn, fixNote, parsePostReview, parsePreflight, POST_REVIEW_SCHEMA, postReviewInstruction, PREFLIGHT_SCHEMA, preflightInstruction, splitFindings, STILL_NOT_RIGHT, STILL_NOT_RIGHT_FIX, type FlagKind } from "@shared/qa";
 
 /**
  * Findings a second take fixes by itself: hard faults only (a wrong product, writing, an invented
@@ -106,7 +106,7 @@ import {
   type FramingCheck,
 } from "./editorial";
 import { FABRIC_CARD, isNoPrompt, NP_BACKGROUNDS, NP_POSES, ratioForFormat, type Config } from "@shared/config";
-import { buildPostPrompt, monthLabel, tileWithoutBags, type PostBrief, splitEdit, tileForPeople } from "@shared/posts";
+import { buildPostPrompt, FRESH_TAKE, isPhysicsFix, monthLabel, physicsTakeBrief, poseConflict, stagedBrief, tileWithoutBags, type PostBrief, splitEdit, tileForPeople } from "@shared/posts";
 import { parseDirectionRules, ruleOn } from "@shared/direction-rules";
 import type { QA } from "@shared/types";
 import {
@@ -569,7 +569,10 @@ async function reviewStoredPost(
   const fixable = selfFixable(qa);
   if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && !budget.ok) qa = { ...qa, notes: `${qa.notes ? `${qa.notes} ` : ""}Not made again by itself: ${budget.why}. Press Fix it to make it again.` };
   if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && budget.ok) {
-    const retry: PostBrief = { ...pb, retried: true };
+    // A physics fault is retaken as a physics fix: the product stands, said first, and the tile's
+    // picture (the reference's containers lying down) is described instead of attached. The fix
+    // note is a fresh take, so the wrong picture is never the base either.
+    const retry: PostBrief = fixable.some((f) => f.kind === "physics") ? physicsTakeBrief({ ...pb, retried: true }) : { ...pb, retried: true };
     const done = await run(
       env.DB,
       "UPDATE tasks SET status = 'queued', brief = ?, edit = ?, qa = ?, recenter = 0, attempts = 0, request_id = NULL, lease = NULL, leased_at = NULL, error = NULL, auto_retries = auto_retries + 1, updated = ? WHERE id = ? AND status = 'review' AND output = ?",
@@ -591,6 +594,11 @@ async function reviewStoredPost(
   // Writing read by OCR (when Google Vision is connected) is a review note added after the retake
   // decisions: it never queues a take by itself. A faint reading says "check the writing".
   qa = await ocrReviewFlags(env, batch, task, qa, reviewBytes, [pb.product?.split(":")[0] ?? "", ...(pb.productNames ?? []), ...(pb.extraProducts ?? []).map((x) => x.name)]);
+  // A take that was itself a physics fix and is flagged physics again: the picture stays held for
+  // a person (the hard flag below), nothing more is paid for by itself, and the card says plainly
+  // what changes the outcome, instead of leaving the same wrong picture without a word.
+  if (pb.physicsFix && qa.automated && (qa.flags ?? []).some((f) => f.kind === "physics"))
+    qa = { ...qa, notes: `${qa.notes ? `${qa.notes} ` : ""}${pb.retried ? STILL_NOT_RIGHT : STILL_NOT_RIGHT_FIX}` };
   // Only what is left in `flags` (the hard findings) holds the picture for a person; a picture with
   // remarks alone is ready. (A person that looks generated is a remark: an automatic second take
   // doubled the time and the cost of every post with people.)
@@ -1121,6 +1129,8 @@ async function submitNext(
     }
     await run(env.DB, "UPDATE tasks SET cost = cost + ? WHERE id = ?", attemptCost, task.id);
     try {
+      // A physics fix is settled first: every engine path below reads the brief and the edit from the task.
+      if (cfg.mode === "post") await standingTake(env, task);
       const requestId = tFal
         ? await submitFalTask(env, batch, cfg, task)
         : tGoogle && economy
@@ -1988,6 +1998,8 @@ export function preflightInputs(pb: PostBrief): string {
     exact: !!pb.exact,
     keepRef: !!pb.keepRef,
     ingredients: pb.ingredients ?? "",
+    // Named only on a physics fix (the tile's picture is then left out), so every other stored reading still applies.
+    ...(pb.physicsFix ? { stands: true } : {}),
   });
 }
 
@@ -2058,6 +2070,41 @@ export async function preflightBrief(env: Env, batch: BatchRow, pb: PostBrief): 
     console.error("[preflight]", errorMessage(e));
   }
   return { pb, notes, dropped };
+}
+
+/**
+ * A take that fixes a physics fault, settled before anything is read or attached, whichever way it
+ * was asked for: the review's own retake, the team's "what's wrong" edit sent through revise, "Fix
+ * it", or a new version of a post that had the fault (27 Nov 2026: a flat lay seen from straight
+ * above kept its cups lying through two picture edits and one fresh take).
+ *
+ * - The brief is marked (`physicsFix`), which puts THE PRODUCT STANDS at the top of the prompt and
+ *   leaves the grid tile's picture out of the request (`physicsTakeBrief`): that picture shows the
+ *   reference's containers lying down, and the engine followed it over every word.
+ * - A physics edit of a picture whose idea, shot or tile asks for an overhead view or a lying pose
+ *   becomes a fresh take: an edit keeps the wrong picture as its base ("apply the revision to it
+ *   and keep everything else"), and from straight above there is no upright cup to keep. An edit of
+ *   any other picture stays an edit (an eye-level cup poured onto a plate was fixed by one).
+ *
+ * The task row is changed in place and stored, so what is stored is what was sent.
+ */
+export async function standingTake(env: Env, task: TaskRow): Promise<void> {
+  if (!task.brief) return;
+  let pb: PostBrief;
+  try {
+    pb = postBrief(task);
+  } catch {
+    return;
+  }
+  const { fresh, text } = splitEdit(task.edit);
+  const physicsEdit = isPhysicsFix(text);
+  if (!pb.physicsFix && !physicsEdit) return;
+  const brief = JSON.stringify(physicsTakeBrief(pb));
+  const edit = physicsEdit && !fresh && !!task.output && !stagedBrief(pb) && poseConflict(pb) ? `${FRESH_TAKE}${text}` : task.edit;
+  if (brief === task.brief && edit === task.edit) return;
+  task.brief = brief;
+  task.edit = edit;
+  await run(env.DB, "UPDATE tasks SET brief = ?, edit = ? WHERE id = ?", brief, edit ?? null, task.id);
 }
 
 async function preflightPost(env: Env, batch: BatchRow, task: TaskRow): Promise<void> {

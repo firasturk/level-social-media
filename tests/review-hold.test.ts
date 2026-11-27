@@ -109,7 +109,8 @@ describe("the review of a made picture", () => {
     expect(t.status).toBe("review");
     expect(t.auto_retries).toBe(1);
     expect(t.qa?.flags).toEqual([{ kind: "physics", text: "Does not make physical sense: the drink is poured out into a plate" }]);
-    expect(t.qa?.notes).toBe("1 thing to check before publishing.");
+    // The card says plainly what to do next: the same wrong picture is not left there without a word.
+    expect(t.qa?.notes).toBe("1 thing to check before publishing. Still not right after one automatic retake: change the idea's camera or pose, or tap What's wrong again.");
   });
 
   it("a queued retake brings a month that had settled back to running", async () => {

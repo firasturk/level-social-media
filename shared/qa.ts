@@ -320,7 +320,7 @@ export function postReviewInstruction(r: ReviewContext): string {
       ? 'people: the post\'s idea (below) describes people, and they may appear as it says: the number, age and gender it describes, framed as it describes them (from behind, in profile, small in the scene). Describe in one sentence only people the idea does not ask for, a man in a headscarf, hijab or dress, immodest clothes (bare shoulders, a low neckline, a short skirt), posed stock smiles, or broken hands, fingers or faces. People who match the idea are never a problem. Else "".'
       : 'people: this post shows nobody, but one or two hands holding, touching or dipping the product or its ingredient are allowed and never a problem. Describe only a face, a body or more than two hands, or hands with broken or extra fingers. Else "".',
     r.tile
-      ? `tile: this post recreates one tile of a reference feed grid: "${r.tile.slice(0, 500)}". Describe in one sentence how the post drifts from that tile's role and staging (a drink tile showing a box, a close-up shot from far away, a place tile with no room), else "". Colours, products and people are the client's own and never count as drift.`
+      ? `tile: this post recreates one tile of a reference feed grid: "${r.tile.slice(0, 500)}". Describe in one sentence how the post drifts from that tile's role and staging (a drink tile showing a box, a close-up shot from far away, a place tile with no room), else "". Colours, products and people are the client's own and never count as drift. Nor does the product's own pose: a filled open cup, glass, bowl or dish standing upright where the tile's container lies down, is tilted, poured out or scattered, and a camera that came down to a three-quarter view to show it standing, are right and never drift.`
       : 'tile: "".',
     r.people.length || r.ideaPeople ? AI_LOOK_CHECK : 'aiLook: "".',
     // Staging is the softer judgment (possible, but not how it is usually served or arranged); what
@@ -413,6 +413,16 @@ export function lessonLine(kind: FlagKind, text: string): string {
       return "Variety: an earlier picture repeated the composition of another post. Each post has its own arrangement, angle and distance.";
   }
 }
+
+/**
+ * What the card says when a take that was itself a physics fix is flagged "physics" again. The
+ * picture stays held for a person and no further take is paid for by itself: the same words to the
+ * same engine gave the same wrong picture three times (27 Nov 2026), so the team is told what
+ * changes the outcome. The first is said after the one automatic retake, the second after a fix the
+ * team asked for.
+ */
+export const STILL_NOT_RIGHT = "Still not right after one automatic retake: change the idea's camera or pose, or tap What's wrong again.";
+export const STILL_NOT_RIGHT_FIX = "Still not right after the fix: change the idea's camera or pose, or tap What's wrong again.";
 
 export function fixNote(flags: PostFlag[]): string {
   const ask: Record<FlagKind, string> = {
@@ -619,7 +629,7 @@ export function preflightInstruction(r: {
         ? "- staging: whatever the reference shows is allowed (a splash, a pour, a cup open without its lid, an ingredient or the cup in the air); flag only a product doing what its material cannot do, and a bag or carrier;"
         : r.reference === "style"
           ? "- staging: the product does something its material can do (clothes do not pour or float); when the style's hero is a pour from its own vessel, the product's open cup, glass or bottle is that vessel, tilted and pouring its own drink as the style shows, and that is not a problem; it is never in or next to a bag or carrier;"
-          : "- staging: the product does something its material can do (clothes do not pour or float; a drink stays in its cup); a filled open cup, glass, bowl or plate of food stands upright and full, never lying on its side, tilted, turned over, emptied or poured out, even where the tile or the reference shows its own container that way (only a capped bottle, a sealed box or a can may lie down): the scene is written again with the product standing up in the same layout; it is never in or next to a bag or carrier;",
+          : "- staging: the product does something its material can do (clothes do not pour or float; a drink stays in its cup); a filled open cup, glass, bowl or plate of food stands upright and full, never lying on its side, tilted, turned over, emptied or poured out, even where the tile or the reference shows its own container that way (only a capped bottle, a sealed box or a can may lie down): the scene is written again with the product standing up in the same layout; a scene seen from straight above (an overhead shot, a flat lay) must say how such a product is seen, and is written again when it does not: either from directly above, standing, its round open top, rim and contents facing the camera, or from a three-quarter view the camera comes down to (the one to write when its side or its printed logo must be seen), and it no longer says \"flat lay\", \"lying\" or \"scattered\" of the product; it is never in or next to a bag or carrier;",
       r.campaign
         ? "- foreign: no food, drink, cup or glass the brand does not sell, except the brief's own ingredients, which stay exactly as the scene has them."
         : r.reference === "style"

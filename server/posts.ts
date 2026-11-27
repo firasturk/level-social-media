@@ -122,8 +122,14 @@ import {
   sellsClothing,
   planPhysicalSense,
   withPlanRule,
+  isPhysicsFix,
+  physicsTakeBrief,
+  poseConflict,
+  stagedBrief,
+  STANDS_SEEN,
+  withStandsSeen,
 } from "@shared/posts";
-import type { Theme, User } from "@shared/types";
+import type { QA, Theme, User } from "@shared/types";
 import { lessonsFor, rememberLesson } from "./lessons";
 import { WRONG_KINDS, WRONG_RULE_MAX, WRONG_SCOPE, wrongEdit, wrongRule } from "./wrong";
 import { clientBrandBlock } from "./brand-block";
@@ -2375,6 +2381,20 @@ interface TaskLite {
   made_for?: number | null;
 }
 
+/**
+ * The post's picture made no physical sense: its last review flagged "physics" (the flag is still
+ * on the task while it waits for a person), or its last take was already a physics fix.
+ */
+function hadPhysics(t: TaskLite | undefined): boolean {
+  if (!t) return false;
+  try {
+    if (t.brief && (JSON.parse(t.brief) as Partial<PostBrief>).physicsFix) return true;
+    return !!t.qa && ((JSON.parse(t.qa) as QA).flags ?? []).some((f) => f.kind === "physics");
+  } catch {
+    return false;
+  }
+}
+
 /** A plain background in one colour, the size of the post: a typographic tile's picture. */
 export async function plainBackground(hex: string, format: string): Promise<ArrayBuffer> {
   const [w, h] = format === "1:1" ? [1080, 1080] : format === "9:16" ? [1080, 1920] : [1080, 1350];
@@ -2991,6 +3011,18 @@ async function preparePlan(env: Env, user: User, b: BatchRow, config: Config, d:
     }
     if (brief.refIsSource) changes.push(styled ? "No product photo on this post: the style's picture is the starting picture, recreated in this post's idea." : "No product photo on this post: a theme reference is the starting picture, recreated in this post's idea (its objects can show). Add a product photo to show the product instead.");
     if (brief.editRef) changes.push("A picture pinned to this post is attached: it wins over the grid tile and the theme reference here.");
+    // A post whose picture made no physical sense (the review flagged it, its last take was already
+    // a physics fix, "what's wrong" corrected its idea, or this run carries the fix as its note) is
+    // made again as a physics fix: the product stands, said first, and the grid tile's picture is
+    // described, not attached. What a picked style, a campaign reference or a pinned picture stages
+    // is the designer's choice and is left as it is.
+    if (!stagedBrief(brief) && (hadPhysics(existing) || isPhysicsFix(d.note) || post.brief.includes(STANDS_SEEN) || (post.scene ?? "").includes(STANDS_SEEN))) {
+      const attached = !brief.noRefImage;
+      Object.assign(brief, physicsTakeBrief(brief));
+      changes.push(
+        `An earlier picture of this post made no physical sense: this take is told first that the product stands.${attached && brief.noRefImage ? " The grid tile is described and its picture is not attached, so its lying containers are not copied." : ""}`,
+      );
+    }
     // What will guide this picture, and where its inputs disagree: a conflict the post does not
     // allow blocks it until the team adapts the style or allows the exception on this post.
     const guideInput = {
@@ -3953,6 +3985,24 @@ postRoutes.post("/accept", async (c) => {
  * hands, for this month for text, colours and other. The same rule is counted, never stored twice.
  * `learned` says whether the rule is in the client's memory and reaches its prompts now (false when
  * the month has no client, or an admin rejected or has not approved that same rule).
+ *
+ * Physics on a post whose idea, shot or grid tile asks for a view from straight above or names a
+ * lying, tilted, poured or scattered pose (27 Nov 2026: such a picture kept its cups lying through
+ * two edits and a fresh take, because an edit keeps the wrong picture and the idea still asked for
+ * a flat lay): the answer also carries `remake: true`. The screen then makes the post again (POST
+ * /generate {batch, indexes: [index], regenerate: true}, with `note: edit` when it wants the edit's
+ * words in the take) instead of revising the current picture. Two things are done here so that the
+ * next take does not ask for the impossible again, whatever the screen sends:
+ * - the post's stored idea gets one sentence, once (STANDS_SEEN), and so does its shot when the
+ *   shot itself names the view or the pose; `idea` (and `scene`) answer the corrected text so the
+ *   screen can update its copy of the post before it saves the plan again;
+ * - the idea's stamp (`ideaAt`) is NOT moved. The sentence states how the same idea can be
+ *   photographed; it is no new idea. A stamp would mark the current picture "Older idea" and make
+ *   the next plain Generate pay for a remake nobody asked for (olderIdea), also when the screen
+ *   fixes the picture by an edit, whose result keeps the old revision. The remake the screen runs
+ *   reads the corrected idea either way.
+ * A post that follows a picked style, a campaign reference or a pinned picture is left as it is:
+ * what those stage is the designer's choice.
  */
 postRoutes.post("/wrong", async (c) => {
   const d = await body(
@@ -3972,7 +4022,29 @@ postRoutes.post("/wrong", async (c) => {
     console.error("[lessons]", e);
     return "none" as const;
   });
-  return c.json({ ok: true, edit, learned: outcome === "new" || outcome === "known", rule });
+  const answer = { ok: true, edit, learned: outcome === "new" || outcome === "known", rule };
+  if (d.kind !== "physics" || !poseConflict({ brief: post.brief, scene: post.scene, tile: post.tile })) return c.json(answer);
+  // The same reading as the run's (preparePlan): a grid tile leads over a brief's reference style.
+  const gridLeads = !!config.gridRef && !!post.tile;
+  const style = post.style ? await styleRow(c.env, post.style).catch(() => null) : null;
+  const styled = !!style?.image_key && !(gridLeads && style.status === "brief");
+  if (styled || !!post.reference?.key || (!!post.group && !gridLeads)) return c.json(answer);
+  const idea = withStandsSeen(post.brief);
+  const scene = post.scene?.trim() && poseConflict({ scene: post.scene }) ? withStandsSeen(post.scene) : undefined;
+  if (idea === post.brief && (scene === undefined || scene === post.scene)) return c.json({ ...answer, remake: true, idea, ...(scene !== undefined ? { scene } : {}) });
+  post.brief = idea;
+  if (scene !== undefined) post.scene = scene;
+  try {
+    // Saved through the month's one save (merged with whatever was saved meanwhile); `ideaAt` stays.
+    await saveConfig(c.env, b, config);
+  } catch (e) {
+    // The fix is answered either way: a physics take adds the same sentence to the idea it sends.
+    console.error("[wrong] idea not saved", errorMessage(e));
+    return c.json({ ...answer, remake: true });
+  }
+  // What was written (the save merges with the month as it is now).
+  const saved = (config.plan ?? []).find((p) => p.index === d.index) ?? post;
+  return c.json({ ...answer, remake: true, idea: saved.brief, ...(scene !== undefined ? { scene: saved.scene } : {}) });
 });
 
 

@@ -354,6 +354,12 @@ export interface PostBrief {
   originalRef?: string;
   /** This take is already the second one, made from the original reference. */
   retried?: boolean;
+  /**
+   * A picture of this post made no physical sense (the review's "physics" flag, or the team's
+   * "what's wrong"): every later take is told first that the product stands (STANDING_FIRST), and
+   * a grid tile's picture is described instead of attached (see `physicsTakeBrief`).
+   */
+  physicsFix?: boolean;
   /** The post's occasion id (Coffee Day may show coffee). */
   occasionId?: string;
   /** Further products attached after image 1, in order: their names, notes and R2 keys. */
@@ -671,9 +677,118 @@ export function planPhysicalSense(from: "tile" | "shot" | "brief"): string {
   const upright =
     "a filled open cup, glass, bowl or plate of food always stands upright and full; it is never laid on its side, tilted, turned over, emptied, poured out or spilled, and never balanced where it could not stand. Only a closed container (a capped bottle, a sealed box, a can) may lie down or be held at an angle.";
   if (from === "brief")
-    return `PHYSICAL SENSE: every slide stages the product the way THIS product physically exists and is really served. Unless the brief's own words ask for the effect or its reference clearly stages it on purpose (a splash, a pour of the drink's own liquid, an ingredient or the product in the air), ${upright} When a reference shows a pose this product cannot take (its capped bottle lying down, when this product is a filled open cup), keep the reference's layout, colours and props and stand the product up in it.`;
+    return `PHYSICAL SENSE: every slide stages the product the way THIS product physically exists and is really served. Unless the brief's own words ask for the effect or its reference clearly stages it on purpose (a splash, a pour of the drink's own liquid, an ingredient or the product in the air), ${upright} When a reference shows a pose this product cannot take (its capped bottle lying down, when this product is a filled open cup), keep the reference's layout, colours and props and stand the product up in it. ${planOverhead("reference")}`;
   const what = from === "tile" ? "tile" : "reference shot";
-  return `PHYSICAL SENSE (it wins over the ${what}'s pose): the ${what}'s composition is adapted to how THIS product physically exists and is really served, never copied onto it. ${upright[0].toUpperCase()}${upright.slice(1)} Pouring is allowed only INTO the product, with what its photo note names (its own sauce onto a dessert), never the product being poured away. When the ${what} shows a pose the product cannot take (a capped bottle lying on a paddle, when the client's product is a filled open cup), keep the ${what}'s layout, colours and props and stand the product up in it.`;
+  return `PHYSICAL SENSE (it wins over the ${what}'s pose): the ${what}'s composition is adapted to how THIS product physically exists and is really served, never copied onto it. ${upright[0].toUpperCase()}${upright.slice(1)} Pouring is allowed only INTO the product, with what its photo note names (its own sauce onto a dessert), never the product being poured away. When the ${what} shows a pose the product cannot take (a capped bottle lying on a paddle, when the client's product is a filled open cup), keep the ${what}'s layout, colours and props and stand the product up in it. ${planOverhead(what)}`;
+}
+
+/**
+ * The camera conflict a planner must not write (27 Nov 2026, post 2 of a grid month: an "overhead
+ * flat lay" of a tile's lying bottles, planned for a filled open cup, came back three times as
+ * cups lying on their sides; from straight above a standing cup can only be shown as a circle).
+ * The planner chooses one of the two views that can be photographed and says which in the idea.
+ */
+export function planOverhead(what: string): string {
+  return `OVERHEAD AND FLAT LAY: seen from straight above, a filled open cup, glass, bowl or dish is still standing: its round open top, its rim and its contents face the camera (a circle from above) and its base is on the surface. So an overhead or flat-lay ${what} of bottles lying down becomes one of two pictures, and you choose: the product seen from directly above, standing, or a three-quarter view of it standing in the same layout (the one to choose when its side or its printed logo must be seen). The idea says which in plain words ("seen from directly above, each cup standing, its open top facing the camera" or "a three-quarter view, each cup standing upright") and never writes "flat lay", "lying", "scattered" or "on its side" of such a product.`;
+}
+
+/**
+ * How a product that cannot lie down is seen, in one sentence. It is the same text everywhere: the
+ * line beside a tile whose container lies down, the idea of a take that fixes a physics fault, and
+ * the sentence "what's wrong" adds to a post's stored idea (so the text itself marks a corrected
+ * idea, and it is never added twice).
+ */
+export const STANDS_SEEN =
+  "The product is seen standing: from straight above its round open top faces the camera, or the camera comes down to a three-quarter view; it never lies on its side.";
+
+/**
+ * The first paragraph of a take that fixes a physics fault. It resolves the camera conflict before
+ * anything else is read: in the test that failed three times the rule stood at character 12,284 of
+ * a 17,659-character prompt, under an "overhead flat lay" idea and a tile picture of lying bottles.
+ */
+export const STANDING_FIRST =
+  "THE PRODUCT STANDS (read this first: it wins over the idea, the tile and every reference picture below): a filled open cup, glass, bowl or dish stands upright on its base and full, exactly as it is served. Seen from straight above (an overhead view, a flat lay) it is still standing: the camera looks down into it, so its round open top, its rim and what is inside face the camera as a circle, and its base rests on the surface. When the idea needs the side of the product (its printed logo) to be seen, the camera comes down to a three-quarter view and the product stands in it. It is never drawn on its side, whatever a sentence or a picture below shows lying down, tilted, poured out or scattered.";
+
+/**
+ * A container in a pose a filled open cup cannot take, as a tile, a shot or an idea words it
+ * ("three bottles scattered diagonally, one lying on a pink paddle"). "Flat lay" is a camera, not a
+ * pose (OVERHEAD_VIEW reads it), and "on the side" means beside.
+ */
+export const LYING_POSE =
+  /\b(?:lying|lies|laid|l(?:ie|ay)s? (?:down|flat)|on (?:its|their) sides?|sideways|tilt(?:s|ed|ing)?|tipp(?:ed|ing)|tips? over|pour(?:s|ed|ing)?|spil(?:ls?|led|ling|t)|scattered|toppled|knocked over|overturned|upside[- ]down)\b/i;
+
+/** A camera straight above the scene, as an idea, a shot or a tile words it. */
+export const OVERHEAD_VIEW =
+  /\b(?:overhead|flat[- ]?lay|top[- ]?down|top[- ]view|bird['’]?s[- ]eye|from (?:directly |straight |right |high )?above|(?:directly|straight|right) above|looking (?:straight |directly )?down|straight down)\b/i;
+
+/** The texts as one, without the studio's own sentence (it names "its side" and "above" to rule them out). */
+const posed = (texts: (string | null | undefined)[]) => texts.filter(Boolean).join(" ").split(STANDS_SEEN).join(" ");
+
+/** One of the texts lays a container down, tilts it, pours it or scatters it. */
+export function lyingPose(...texts: (string | null | undefined)[]): boolean {
+  return LYING_POSE.test(posed(texts));
+}
+
+/** One of the texts puts the camera straight above the scene. */
+export function overheadView(...texts: (string | null | undefined)[]): boolean {
+  return OVERHEAD_VIEW.test(posed(texts));
+}
+
+/**
+ * The words ask for what a filled open cup cannot show: a camera straight above (where a standing
+ * cup is a circle, so the engine lays it down to show its side), or a container lying, tilted,
+ * poured or scattered. A physics fault on such a post is fixed by a fresh picture, never by an
+ * edit that keeps the wrong one.
+ */
+export function poseConflict(o: { brief?: string | null; shot?: string | null; scene?: string | null; tile?: string | null }): boolean {
+  return overheadView(o.brief, o.shot, o.scene, o.tile) || lyingPose(o.brief, o.shot, o.scene, o.tile);
+}
+
+/** An idea or a shot with the sentence that says how the product is seen, once, at its end. */
+export function withStandsSeen(text: string | null | undefined): string {
+  const t = (text ?? "").trim();
+  if (!t) return STANDS_SEEN;
+  if (t.includes(STANDS_SEEN)) return t;
+  return `${/[.!?؟]$/.test(t) ? t : `${t}.`} ${STANDS_SEEN}`;
+}
+
+/**
+ * Said right where a tile (or the shot written from it) is described, and beside its picture when
+ * that is attached: its layout is taken, its container's pose is not.
+ */
+export function poseNotCopied(what: "tile" | "shot" | "picture"): string {
+  return what === "picture"
+    ? `ITS POSE IS NOT COPIED: this picture gives the layout, the colours and the props ONLY. Its containers lie down, are tilted, poured out or scattered in a way this product cannot be. ${STANDS_SEEN}`
+    : `THE ${what.toUpperCase()}'S POSE IS NOT COPIED: where its container lies down, is tilted, poured out or scattered, take the ${what}'s layout, colours and props only. ${STANDS_SEEN}`;
+}
+
+/**
+ * A take's note that fixes a physics fault: the review's fix note (shared/qa.ts `fixNote`) or the
+ * team's "what's wrong" edit (server/wrong.ts). Both wordings are tested against this.
+ */
+export const PHYSICS_FIX = /\bMake it physically right\b|\bstands upright on its base and full\b/i;
+
+export function isPhysicsFix(edit: string | null | undefined): boolean {
+  return PHYSICS_FIX.test(edit ?? "");
+}
+
+/** A picked style, a campaign brief's reference and a picture pinned to the take stage their pour or splash on purpose. */
+export function stagedBrief(b: Pick<PostBrief, "styleKey" | "campaign" | "editRef">): boolean {
+  return !!b.styleKey || !!b.campaign || !!b.editRef;
+}
+
+/**
+ * The brief of a take that fixes a physics fault. The tile's (or the whole grid's) picture is not
+ * attached: it shows the reference's containers lying down, and a picture outweighs every word
+ * beside it (three takes in a row copied it, 27 Nov 2026). Its layout, colours and props stay in
+ * the prompt as the tile's words. A picture the designer chose stays attached: a picked style, a
+ * campaign reference, a picture pinned to the post, and a tile the designer asked to keep (that one
+ * is then described as layout only, right beside it).
+ */
+export function physicsTakeBrief(b: PostBrief): PostBrief {
+  const next: PostBrief = { ...b, physicsFix: true };
+  if (!stagedBrief(b) && !b.refIsSource && !b.keepRef && (b.tileKey || (b.ref && b.grid))) next.noRefImage = true;
+  return next;
 }
 
 /** A planner's instruction with one more rule, set before its closing "Return ONLY JSON" paragraph. */
@@ -794,6 +909,27 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
       .filter(Boolean)
       .join("\n\n");
   const parts: string[] = [];
+  // A take that fixes a picture that made no physical sense (the review's flag, the team's "what's
+  // wrong", or any later take of that post). What a picked style, a campaign reference or a pinned
+  // picture stages on purpose is the designer's and is not overruled here.
+  const staged = stagedBrief(b);
+  const standing = (!!b.physicsFix || isPhysicsFix(edit)) && !staged;
+  // Where a tile's or a shot's words lay the reference's container down, one short line beside
+  // those words (and beside the tile's picture) says the pose is not copied.
+  const posed = !!b.hasProduct && !staged;
+  const tilePose = posed && !!b.tile?.trim() && (standing || lyingPose(b.tile));
+  const shotPose = posed && !!b.shot?.trim() && (lyingPose(b.shot) || (standing && overheadView(b.shot)));
+  const picturePose = posed && (standing || lyingPose(b.tile, b.shot));
+  const newTake =
+    !edit.trim() || !fresh
+      ? ""
+      : b.editRef && images.reference
+        ? `NEW TAKE: the designer asks for this post again with the attached reference. Make the picture again from the brief: ${edit.trim()}`
+        : `NEW TAKE: the earlier picture of this post was rejected by the review for the problems below. Make the picture again from the brief, and make sure none of these problems is in it: ${edit.trim()}`;
+  // It leads the whole prompt, with the take's note right under it: the engine weighs what it
+  // reads first, and under an "overhead flat lay" idea the rule was read too late (27 Nov 2026).
+  if (standing) parts.push(STANDING_FIRST);
+  if (standing && newTake) parts.push(newTake);
   const extras = b.extraProducts ?? [];
   const people = b.ambassadors ?? [];
   // Older briefs carry "file name — note" in b.product; the name part never reaches the model.
@@ -857,7 +993,7 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
   }
   if (b.hasProduct && (b.ref || b.styleKey || b.tileKey) && !b.refIsSource && !b.noRefImage) {
     n += 1;
-    parts.push(`Image ${n} is ${b.styleKey ? picked : b.tileKey ? tileRef : `a style reference: ${styleRef}`}.`);
+    parts.push(`Image ${n} is ${b.styleKey ? picked : b.tileKey ? tileRef : `a style reference: ${styleRef}`}.${picturePose && (b.tileKey || b.grid) ? ` ${poseNotCopied("picture")}` : ""}`);
   }
   if (b.editRef && images.reference) {
     n += 1;
@@ -899,7 +1035,12 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
     parts.push(
       `POST (${POST_TYPE_INFO[b.type]?.label ?? b.type}) in the picked style.\nTHE PHOTOGRAPH (the picked style written for this product; follow it closely, every element of it): ${clean(withoutLightingGear(withoutWordsSentences(chosen && !b.styleKey ? withoutColourWords(b.shot.trim()) : b.shot.trim())))}`,
     );
-  else parts.push(`POST (${POST_TYPE_INFO[b.type]?.label ?? b.type}): ${clean(b.title)}\n${clean(withoutLightingGear(withoutWordsSentences(b.brief.trim())))}`);
+  else {
+    const idea = clean(withoutLightingGear(withoutWordsSentences(b.brief.trim())));
+    // A fix of a physics fault on an idea that asks for an overhead view or a lying pose: the idea
+    // itself says how the product is seen, so it no longer asks for what cannot be shown.
+    parts.push(`POST (${POST_TYPE_INFO[b.type]?.label ?? b.type}): ${clean(b.title)}\n${standing && poseConflict(b) ? withStandsSeen(idea) : idea}`);
+  }
   // The style's camera and where the product stands, word for word: the engine otherwise keeps the
   // product photo's own eye-level view and a flat surface (post 10 of Abu Saleh, 28 Oct).
   if (b.styleKey && b.shot?.trim() && b.styleCamera?.trim())
@@ -913,12 +1054,8 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
       `CLEAN SPACE FOR THE DESIGN: ${clean(b.designSpace.trim())}. That area is plain backdrop or calm surface with no props, letters, panels, phone interface, icons or frames anywhere in the picture: the words and the Instagram frame are added afterwards by the designer.`,
     );
   // A fresh take's findings come first, right after the brief: the engine weighs what it reads early.
-  if (edit.trim() && fresh && b.editRef && images.reference)
-    parts.push(`NEW TAKE: the designer asks for this post again with the attached reference. Make the picture again from the brief: ${edit.trim()}`);
-  else if (edit.trim() && fresh)
-    parts.push(
-      `NEW TAKE: the earlier picture of this post was rejected by the review for the problems below. Make the picture again from the brief, and make sure none of these problems is in it: ${edit.trim()}`,
-    );
+  // (A take that fixes a physics fault has it at the very top, under THE PRODUCT STANDS.)
+  if (newTake && !standing) parts.push(newTake);
   const typeRule = postTypeRule(b);
   if (typeRule) parts.push(typeRule);
   // The month's theme (its pins' world, visual language and props) steps back for a picked style.
@@ -951,7 +1088,7 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
   if (library) parts.push(`VISUAL LANGUAGE:\n${library}`);
   if (b.shot?.trim() && !b.styleKey)
     parts.push(
-      `REFERENCE SHOT: this post recreates the place, camera, framing and gesture of one picture of the reference, with new faces for any people: ${clean(withoutWordsSentences(chosen ? withoutColourWords(b.shot.trim()) : b.shot.trim()))}\nThe client's product is shown the way it is really held or served: a box or tin held level with both hands from below or set on a surface, a tray on a table, one piece lifted between the fingers; it is never squeezed into the reference's cup, cup carrier, glass, wrapper or plate, never put into a bag, and never cut out and pasted onto the scene.${b.hasProduct ? " Where the shot names any food, drink, pastry, topping, sauce, syrup, drizzle, sprinkles or garnish that the attached product photo does not show, it is NOT in the picture: the product stands there by itself, exactly as photographed, in its own colours, with nothing added onto it." : ""}`,
+      `REFERENCE SHOT: this post recreates the place, camera, framing and gesture of one picture of the reference, with new faces for any people: ${clean(withoutWordsSentences(chosen ? withoutColourWords(b.shot.trim()) : b.shot.trim()))}${shotPose ? ` ${poseNotCopied("shot")}` : ""}\nThe client's product is shown the way it is really held or served: a box or tin held level with both hands from below or set on a surface, a tray on a table, one piece lifted between the fingers; it is never squeezed into the reference's cup, cup carrier, glass, wrapper or plate, never put into a bag, and never cut out and pasted onto the scene.${b.hasProduct ? " Where the shot names any food, drink, pastry, topping, sauce, syrup, drizzle, sprinkles or garnish that the attached product photo does not show, it is NOT in the picture: the product stands there by itself, exactly as photographed, in its own colours, with nothing added onto it." : ""}`,
     );
   if (b.campaign && b.notInPicture?.length)
     parts.push(
@@ -972,7 +1109,16 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
     );
   if (b.grid)
     parts.push(
-      `REFERENCE GRID: ${b.tileKey ? "the month follows a feed grid (its tile for this post is attached)" : "the attached style reference is a whole feed grid"}. Reproduce its world (sets, materials, props, palette, light, camera) and the rhythm of its tiles, never its products, packaging, shopping bags, cups, boxes, cards, text, logos or brand name: nothing of that brand appears in this picture.${b.tile ? ` THIS POST FOLLOWS TILE: ${tileForPeople(tileWithoutBags(b.tile.trim(), !!b.hasProduct || !!b.exact), people.length)}` : ""}\n${gridWithoutBags(b.grid.trim(), !!b.hasProduct)}`,
+      `REFERENCE GRID: ${
+        // A take that fixes a physics fault describes the tile and leaves its picture out (physicsTakeBrief).
+        standing && b.noRefImage
+          ? b.tileKey
+            ? "the month follows a feed grid (its tile for this post is described here; the tile's picture is not attached to this take)"
+            : "the month follows a feed grid, described here (its picture is not attached to this take)"
+          : b.tileKey
+            ? "the month follows a feed grid (its tile for this post is attached)"
+            : "the attached style reference is a whole feed grid"
+      }. Reproduce its world (sets, materials, props, palette, light, camera) and the rhythm of its tiles, never its products, packaging, shopping bags, cups, boxes, cards, text, logos or brand name: nothing of that brand appears in this picture.${b.tile ? ` THIS POST FOLLOWS TILE: ${tileForPeople(tileWithoutBags(b.tile.trim(), !!b.hasProduct || !!b.exact), people.length)}${tilePose ? ` ${poseNotCopied("tile")}` : ""}` : ""}\n${gridWithoutBags(b.grid.trim(), !!b.hasProduct)}`,
     );
   parts.push(socialFrameRule(b.format));
   if (b.type === "offer" || b.type === "quote" || b.type === "tip" || b.type === "testimonial" || b.wordsSpace)

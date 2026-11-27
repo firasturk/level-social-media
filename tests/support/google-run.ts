@@ -79,8 +79,12 @@ export async function seedMonth(posts: number, opts: { model?: string; brief?: P
 export interface Vendor {
   /** The prompt of every picture request, in the order they were sent. */
   prompts: string[];
+  /** The pictures attached to every picture request, each as the text of its bytes (the fakes store text), in the order sent. */
+  attached: string[][];
   /** The instruction of every review, in the order they were asked. */
   reviews: string[];
+  /** Every reading before paying (the preflight): its instruction and the pictures it was given. It finds nothing. */
+  preflights: { instruction: string; attached: string[] }[];
   /** The most picture requests that were open at the same moment. */
   widest: number;
   /** How many picture requests are open now. */
@@ -96,7 +100,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
  * `review(n)` gives the n-th review's answer (a promise holds the review back).
  */
 export function googleVendor(handlers: { picture?: (n: number) => Promise<void> | void; review?: (n: number, instruction: string) => Promise<unknown> | unknown } = {}): Vendor {
-  const v: Vendor = { prompts: [], reviews: [], widest: 0, open: 0, other: [] };
+  const v: Vendor = { prompts: [], attached: [], reviews: [], preflights: [], widest: 0, open: 0, other: [] };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -107,10 +111,17 @@ export function googleVendor(handlers: { picture?: (n: number) => Promise<void> 
         v.other.push(url);
         throw new Error(`A call the test did not expect: ${url}`);
       }
-      const body = JSON.parse(String(init?.body)) as { input: { type: string; text?: string }[]; response_format?: { type?: string } };
+      const body = JSON.parse(String(init?.body)) as { input: { type: string; text?: string; data?: string }[]; response_format?: { type?: string } };
       const text = body.input[0]?.text ?? "";
+      const attached = body.input.filter((x) => x.type === "image").map((x) => Buffer.from(x.data ?? "", "base64").toString("utf8"));
+      // The reading before paying is a text call of its own: it is answered "nothing wrong" and kept apart from the reviews.
+      if (body.response_format?.type !== "image" && text.includes("reading what an image engine is about to be paid to make")) {
+        v.preflights.push({ instruction: text, attached });
+        return json({ output_text: JSON.stringify({ ok: true, problems: [], scene: "", dropReference: false, note: "" }) });
+      }
       if (body.response_format?.type === "image") {
         const n = v.prompts.push(text);
+        v.attached.push(attached);
         v.open += 1;
         v.widest = Math.max(v.widest, v.open);
         try {
