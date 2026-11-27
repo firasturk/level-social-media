@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { advanceBatch } from "../server/engine";
 import { approveSpend } from "../server/spend";
+import { rememberLesson } from "../server/lessons";
+import { wrongEdit, wrongRule } from "../server/wrong";
 import { setSetting, ENGINE_KEY_SETTING } from "../server/settings";
 import { postConfig } from "../shared/config";
 import type { PostBrief } from "../shared/posts";
@@ -102,5 +104,18 @@ describe("revising a generated picture", () => {
     expect(sentPrompt()).not.toContain("No plastic cups");
     expect(sentPrompt()).toContain("An old rule the team has since removed");
     expect(await briefOf(first)).toEqual(stored);
+  });
+
+  it("a reason tapped on the picture (\"what's wrong\") is in the revise that follows: its edit, and the rule it taught", async () => {
+    const edit = wrongEdit("physics", "pistachio.jpg");
+    const env = await seed(edit);
+    // What POST /posts/wrong stores before the screen sends the edit through revise.
+    await rememberLesson(env, "c1", "b1", "rule", wrongRule("physics"), "team", { scope: "brand" });
+    await advanceBatch(env, "b1", {});
+    const prompt = sentPrompt();
+    expect(prompt).toContain("REVISION: Stand the pistachio upright and full on the surface, exactly as it is served; nothing lies on its side, is tilted, poured out or spilled. Keep the background, the colours, the props and the framing as they are.");
+    expect(prompt).toContain("- The team's rule: Cups, glasses and dishes always stand upright and full; never lying, tilted, poured out or spilled.");
+    // The team's rules lead, the review's stored lesson stays.
+    expect((await briefOf(env)).lessons).toEqual(["Brand rule: No red backgrounds", `The team's rule: ${wrongRule("physics")}`, "The product is never shown in a bag."]);
   });
 });

@@ -11,15 +11,18 @@ import { all, first, run, now, uuid } from "./db";
 import { fingerprint, postReferenceKeys, traceEvent } from "./trace";
 import { HiggsfieldClient, downloadImage, type GenerationJob } from "./higgsfield";
 import { manualQA, reviewWithGoogle, reviewWithOpenAI } from "./review";
-import { facesIn, fixNote, parsePostReview, parsePreflight, POST_REVIEW_SCHEMA, postReviewInstruction, PREFLIGHT_SCHEMA, preflightInstruction, type FlagKind } from "@shared/qa";
+import { facesIn, fixNote, parsePostReview, parsePreflight, POST_REVIEW_SCHEMA, postReviewInstruction, PREFLIGHT_SCHEMA, preflightInstruction, splitFindings, type FlagKind } from "@shared/qa";
 
 /**
  * Findings a second take fixes by itself: hard faults only (a wrong product, writing, an invented
- * item, a bag, foreign food). Judgment calls (the idea, grid tile, staging, size, the brand's look, a
- * look-alike, a face that looks generated) stay review notes: on a grid month they fired on most pictures and
- * doubled the cost. One automatic take per post per month, whatever the team regenerates by hand.
+ * item, a bag, foreign food, a state that makes no physical sense: a filled cup lying on its side
+ * or poured out, 27 Nov 2026). Judgment calls (the idea, grid tile, staging, size, the brand's look, a
+ * look-alike, a face that looks generated) are remarks: on a grid month they fired on most pictures and
+ * doubled the cost. A problem with the people holds the picture for a person but is never retaken
+ * by itself (a second take doubled the time and the cost of every post with people).
+ * One automatic take per post per month, whatever the team regenerates by hand.
  */
-const SELF_FIX = new Set<FlagKind>(["product", "text", "invented", "bag", "foreign"]);
+const SELF_FIX = new Set<FlagKind>(["product", "text", "invented", "bag", "foreign", "physics"]);
 export const MAX_AUTO_TAKES = 1;
 /** The flags of an automated review that a second take fixes by itself; an OCR flag is a note for the team, never a retake. */
 export function selfFixable(qa: QA): PostFlag[] {
@@ -265,10 +268,28 @@ export interface DriveOptions {
    * Set by advanceBatch on the first call; the next tick or cron carries on after it.
    */
   refillUntil?: number;
+  /**
+   * Set by the engine itself on the pass that hands a slot over while the finished picture is still
+   * being reviewed: that pass only starts the next picture. It never settles the month as idle,
+   * because the review may still queue a retake of the picture it is reading.
+   */
+  handOver?: boolean;
 }
 
 /** How long one tick or cron pass keeps refilling slots as images finish. */
 const REFILL_BUDGET_MS = 4 * 60 * 1000;
+
+/**
+ * A synchronous picture's slot is handed to the next one as soon as the picture is saved, while its
+ * review still runs: the review reads 1080-px copies (a few MB), so it does not need a generation
+ * slot (27 Nov 2026: nine pictures took 201 s with the two slots waiting on every review). At most
+ * this many reviews run beside the generations in one isolate; past that a slot waits for its own
+ * review as before, so the isolate's memory stays bounded.
+ */
+const REVIEWS_ALONGSIDE = 2;
+let reviewsRunning = 0;
+/** What a stored picture's bytes are replaced with once only the small review copy is needed. */
+const RELEASED: ImageBytes = { bytes: new ArrayBuffer(0), mime: "" };
 
 /** Either Google path: Vertex (the Cloud project's credits) when connected, else the AI Studio key. */
 export type GoogleEngine = GoogleImageClient | VertexImageClient;
@@ -331,7 +352,7 @@ export async function advanceBatch(
 
   if (batch.state === "running") {
     await submitNext(env, batch, config, { ...options, refillUntil: options.refillUntil ?? now() + REFILL_BUDGET_MS });
-    await settleIdle(env, batch, config);
+    if (!options.handOver) await settleIdle(env, batch, config);
   }
 }
 
@@ -504,6 +525,86 @@ async function recordTake(env: Env, batch: BatchRow, task: TaskRow, take: { stat
   ).catch((e) => console.error("[takes]", task.id, errorMessage(e)));
 }
 
+/**
+ * The automatic review of a stored post picture and what follows from it: the lessons, one retake
+ * by itself for a hard fault a second take can fix, and the final status. Only HARD findings
+ * (`flags`) hold the picture for a person ("review"); judgment notes (`remarks`) are kept to read
+ * and the picture is "ready".
+ */
+async function reviewStoredPost(
+  env: Env,
+  batch: BatchRow,
+  config: Config,
+  task: TaskRow,
+  key: string,
+  phash: string | null,
+  reviewBytes: ImageBytes,
+  exactNote: string,
+): Promise<void> {
+  let qa: QA;
+  // A post is checked against the real product photo: what changed, writing, bags, drinks, people.
+  try {
+    qa = await reviewPostImage(env, task, reviewBytes);
+    // Every finding is remembered with its exact words for its own month: the hard ones and the
+    // remarks alike (a remark says what drifted, which the month's next pictures should know).
+    if (qa.automated) await rememberLessons(env, batch.client, batch.id, [...(qa.flags ?? []), ...(qa.remarks ?? [])]).catch((e) => console.error("[lessons]", e));
+    if (exactNote) qa = { ...qa, flags: [...(qa.flags ?? []), { kind: "invented", text: exactNote }] };
+    // A picture that looks like one of the client's earlier posts (the same composition) is noticed: a remark, never a hold.
+    const twin = phash ? await lookAlike(env, batch, task, phash).catch(() => null) : null;
+    if (twin) qa = { ...qa, remarks: [...(qa.remarks ?? []), { kind: "similar", text: `Looks like an earlier picture: ${twin}` }] };
+    if (qa.automated && (exactNote || twin)) qa = { ...qa, notes: reviewNotes(qa.flags ?? [], qa.remarks ?? []) };
+  } catch (e) {
+    qa = manualQA(`Automatic review unavailable (${errorMessage(e)}). Check manually.`);
+  }
+  void traceEvent(env, { kind: "review", traceId: batch.id, spanId: task.id, name: "review", input: { picture: key }, output: { automated: qa.automated, notes: qa.notes, flags: qa.flags ?? [], remarks: qa.remarks ?? [] }, metadata: { client: batch.client, post: task.post, revision: task.making_for, engine: taskConfig(config, task).model ?? null, attempt: task.attempts } });
+  // A take that drifted from its idea is a note for the team, never a paid retake by itself: "not
+  // like its idea" is a judgment call, and on real months it fired on most pictures (74 flags in
+  // two weeks, November 2026). It is a remark: the team reads it and presses Fix it when they agree.
+  const pb = postBrief(task);
+  // An automatic retake spends money: it stays inside the month's approved budget.
+  const budget = await autoTakeAllowed(env, batch, config, task);
+  // A hard fault a second take can fix (a wrong product, writing, an invented item, a bag, foreign
+  // food, a state that makes no physical sense) is fixed once by itself: a fresh take with the
+  // findings as the note, as "Fix it" would send it.
+  const fixable = selfFixable(qa);
+  if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && !budget.ok) qa = { ...qa, notes: `${qa.notes ? `${qa.notes} ` : ""}Not made again by itself: ${budget.why}. Press Fix it to make it again.` };
+  if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && budget.ok) {
+    const retry: PostBrief = { ...pb, retried: true };
+    const done = await run(
+      env.DB,
+      "UPDATE tasks SET status = 'queued', brief = ?, edit = ?, qa = ?, recenter = 0, attempts = 0, request_id = NULL, lease = NULL, leased_at = NULL, error = NULL, auto_retries = auto_retries + 1, updated = ? WHERE id = ? AND status = 'review' AND output = ?",
+      JSON.stringify(retry),
+      fixNote(fixable),
+      JSON.stringify({ ...qa, notes: `Being made again by itself: ${fixable.map((f) => f.text).join(" ")}` }),
+      now(),
+      task.id,
+      key,
+    );
+    console.log(`[self-fix] task ${task.id} post ${pb.index}: ${fixable.map((f) => f.kind).join(",")}`, done);
+    if (done) {
+      // The month may have settled as idle while this review ran (the other pictures were done):
+      // the retake would then wait in a month nothing drives. A paused month stays paused.
+      await run(env.DB, "UPDATE batches SET state = 'running', updated = ? WHERE id = ? AND state = 'idle'", now(), batch.id);
+      return;
+    }
+  }
+  // Writing read by OCR (when Google Vision is connected) is a review note added after the retake
+  // decisions: it never queues a take by itself. A faint reading says "check the writing".
+  qa = await ocrReviewFlags(env, batch, task, qa, reviewBytes, [pb.product?.split(":")[0] ?? "", ...(pb.productNames ?? []), ...(pb.extraProducts ?? []).map((x) => x.name)]);
+  // Only what is left in `flags` (the hard findings) holds the picture for a person; a picture with
+  // remarks alone is ready. (A person that looks generated is a remark: an automatic second take
+  // doubled the time and the cost of every post with people.)
+  await run(
+    env.DB,
+    "UPDATE tasks SET status = ?, qa = ?, updated = ? WHERE id = ? AND status = 'review' AND output = ?",
+    qa.automated && !qa.flags?.length ? "ready" : "review",
+    JSON.stringify(qa),
+    now(),
+    task.id,
+    key,
+  );
+}
+
 async function storeResultBytes(
   env: Env,
   batch: BatchRow,
@@ -511,6 +612,8 @@ async function storeResultBytes(
   task: TaskRow,
   result: ImageBytes,
   url: string | null,
+  /** A synchronous engine's chance to start the next picture once this one is saved, before its review. */
+  onStored?: () => void,
 ): Promise<void> {
   // Exact product mode: the engine painted the place; the real product photo is set into it here.
   // A revision of an exact post edits the finished picture, which already holds the real product.
@@ -561,58 +664,17 @@ async function storeResultBytes(
     // page shows): a 2K PNG of 6 MB as base64 is too large for Claude and, with six pictures in
     // flight at once, for the isolate's memory (the run of 27 Oct died twice of exceeded memory).
     const reviewBytes: ImageBytes = (await resizedPicture(env, key, 1080).catch(() => null)) ?? result;
-    // A post is checked against the real product photo: what changed, writing, bags, drinks, people.
+    // The picture is stored and its small copy made: the full-size bytes are let go before the slow
+    // review, so a picture being reviewed weighs a few MB, not a whole 2K result.
+    if (reviewBytes !== result) result = RELEASED;
+    reviewsRunning += 1;
     try {
-      qa = await reviewPostImage(env, task, reviewBytes);
-      // Every finding is proposed as a lesson with its exact words; it waits for the admin before any prompt carries it.
-      if (qa.automated) await rememberLessons(env, batch.client, batch.id, qa.flags).catch((e) => console.error("[lessons]", e));
-      if (exactNote) qa = { ...qa, flags: [...(qa.flags ?? []), { kind: "invented", text: exactNote }] };
-      // A picture that looks like one of the client's earlier posts (the same composition) is noticed.
-      const twin = phash ? await lookAlike(env, batch, task, phash).catch(() => null) : null;
-      if (twin) qa = { ...qa, flags: [...(qa.flags ?? []), { kind: "similar", text: `Looks like an earlier picture: ${twin}` }] };
-    } catch (e) {
-      qa = manualQA(`Automatic review unavailable (${errorMessage(e)}). Check manually.`);
+      // The slot is free (the task left 'finalizing'): the next picture starts while this one is read.
+      if (reviewsRunning <= REVIEWS_ALONGSIDE) onStored?.();
+      await reviewStoredPost(env, batch, config, task, key, phash, reviewBytes, exactNote);
+    } finally {
+      reviewsRunning -= 1;
     }
-    void traceEvent(env, { kind: "review", traceId: batch.id, spanId: task.id, name: "review", input: { picture: key }, output: { automated: qa.automated, notes: qa.notes, flags: qa.flags ?? [] }, metadata: { client: batch.client, post: task.post, revision: task.making_for, engine: taskConfig(config, task).model ?? null, attempt: task.attempts } });
-    // A take that drifted from its idea is a note for the team, never a paid retake by itself: "not
-    // like its idea" is a judgment call, and on real months it fired on most pictures (74 flags in
-    // two weeks, November 2026). The team reads the note and presses Fix it when they agree.
-    const pb = postBrief(task);
-    // An automatic retake spends money: it stays inside the month's approved budget.
-    const budget = await autoTakeAllowed(env, batch, config, task);
-    // Any other mistake the review can name (a wrong product, writing, a bag, foreign food, staging)
-    // is fixed once by itself: a fresh take with the findings as the note, as "Fix it" would send it.
-    const fixable = selfFixable(qa);
-    if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && !budget.ok) qa = { ...qa, notes: `${qa.notes ? `${qa.notes} ` : ""}Not made again by itself: ${budget.why}. Press Fix it to make it again.` };
-    if (fixable.length && !pb.retried && (task.auto_retries ?? 0) < MAX_AUTO_TAKES && budget.ok) {
-      const retry: PostBrief = { ...pb, retried: true };
-      const done = await run(
-        env.DB,
-        "UPDATE tasks SET status = 'queued', brief = ?, edit = ?, qa = ?, recenter = 0, attempts = 0, request_id = NULL, lease = NULL, leased_at = NULL, error = NULL, auto_retries = auto_retries + 1, updated = ? WHERE id = ? AND status = 'review' AND output = ?",
-        JSON.stringify(retry),
-        fixNote(fixable),
-        JSON.stringify({ ...qa, notes: `Being made again by itself: ${fixable.map((f) => f.text).join(" ")}` }),
-        now(),
-        task.id,
-        key,
-      );
-      console.log(`[self-fix] task ${task.id} post ${pb.index}: ${fixable.map((f) => f.kind).join(",")}`, done);
-      if (done) return;
-    }
-    // Writing read by OCR (when Google Vision is connected) is a review note added after the retake
-    // decisions: it never queues a take by itself. A faint reading says "check the writing".
-    qa = await ocrReviewFlags(env, batch, task, qa, reviewBytes, [pb.product?.split(":")[0] ?? "", ...(pb.productNames ?? []), ...(pb.extraProducts ?? []).map((x) => x.name)]);
-    // A person that looks generated is a review note like any other: the team decides with Fix it.
-    // (An automatic second take doubled the time and the cost of every post with people.)
-    await run(
-      env.DB,
-      "UPDATE tasks SET status = ?, qa = ?, updated = ? WHERE id = ? AND status = 'review' AND output = ?",
-      qa.automated && !qa.flags?.length ? "ready" : "review",
-      JSON.stringify(qa),
-      now(),
-      task.id,
-      key,
-    );
     return;
   }
   const googleKey = (await resolveGoogleAuth(env)).auth;
@@ -815,8 +877,15 @@ const MIN_WIDTH = 2;
  * base64 and as bytes) and its review copy in memory, and six at once took the isolate past its
  * 128 MB twice on 27 Oct with six, and again with four (the exact-mode cut-outs and the reviews
  * decode the pictures here too). Two keep it inside.
+ *
+ * This, not MAX_CONCURRENT_GENERATIONS ("6"), is why only two pictures are ever "processing" on
+ * Google or Vertex (27 Nov 2026: nine pictures in 201 s). It is a deliberate memory limit and is
+ * not raised here: three was never measured, four died, and an isolate that dies loses every paid
+ * picture in flight. What was changed instead: the two slots no longer wait for each picture's
+ * review (see REVIEWS_ALONGSIDE), and a request's reference pictures and the 2K result are let go
+ * as soon as the picture is stored, so the two slots generate without a pause.
  */
-const GOOGLE_SYNC_PARALLEL = 2;
+export const GOOGLE_SYNC_PARALLEL = 2;
 const googleFull = (env: Env) => Math.min(concurrency(env), GOOGLE_SYNC_PARALLEL);
 
 function narrowAfterRateLimit(env: Env): void {
@@ -921,10 +990,12 @@ async function submitNext(
   options: DriveOptions,
 ): Promise<void> {
   const { background, deferSync, refillUntil = 0 } = options;
-  // A finished synchronous image hands its slot to the next queued one while the budget lasts.
-  const refill = async () => {
+  // A finished synchronous image hands its slot to the next queued one while the budget lasts:
+  // once when its picture is saved (`early`: the next one starts while this one is reviewed, and
+  // the month is not settled yet), and once when its review is done, as a full pass.
+  const refill = async (early = false) => {
     if (deferSync || !background || now() > refillUntil) return;
-    await advanceBatch(env, batch.id, options).catch((e) => console.error("[refill]", batch.id, errorMessage(e)));
+    await advanceBatch(env, batch.id, { ...options, handOver: early }).catch((e) => console.error("[refill]", batch.id, errorMessage(e)));
   };
   // A month planned before the right engine was connected keeps an unusable model: move it to the
   // connected one instead of pausing on "not connected".
@@ -987,9 +1058,8 @@ async function submitNext(
   if (now() < enginePausedUntil) return; // a vendor asked us to wait
   const vertexActive = google ? !!(await resolveGoogleAuth(env)).vertex : false;
   // Synchronous engines hold a connection per image, so they are capped; fal.ai queues on its side.
-  const slots =
-    (fal ? FAL_PARALLEL : google ? googleParallel(env) : concurrency(env)) -
-    (processing?.n ?? 0);
+  const width = fal ? FAL_PARALLEL : google ? googleParallel(env) : concurrency(env);
+  const slots = width - (processing?.n ?? 0);
   if (slots <= 0) return;
   // Prompts are written ahead of submission: every set leader first, then the followers whose
   // leader already has a prompt, so a follower only waits for the leader's image, not its text.
@@ -1011,13 +1081,19 @@ async function submitNext(
     const economy = !!cfg.economy && !vertexActive;
     if (deferSync && (tOpenai || (tGoogle && !economy))) return;
     const token = uuid();
+    // The claim counts the month's pictures in flight in the same statement: two passes that read
+    // the free slots at the same moment (two pictures finishing together, the cron beside the
+    // client's tick) can no longer start a full width each. The width is a memory limit on the
+    // synchronous engines (see GOOGLE_SYNC_PARALLEL), so it must hold whoever drives.
     const claimed = await run(
       env.DB,
-      "UPDATE tasks SET status = 'processing', lease = ?, leased_at = ?, request_id = NULL, attempts = attempts + 1, error = 'Submitting to the engine…', updated = ? WHERE id = ? AND status = 'queued'",
+      "UPDATE tasks SET status = 'processing', lease = ?, leased_at = ?, request_id = NULL, attempts = attempts + 1, error = 'Submitting to the engine…', updated = ? WHERE id = ? AND status = 'queued' AND (SELECT COUNT(*) FROM tasks AS f WHERE f.batch = ? AND f.status IN ('processing','finalizing')) < ?",
       token,
       now(),
       now(),
       task.id,
+      batch.id,
+      width,
     );
     if (!claimed) return;
     const attemptCost =
@@ -2049,8 +2125,12 @@ function postBrief(task: TaskRow): PostBrief {
   return b as PostBrief;
 }
 
-/** The lines of a brief's `lessons` the team wrote and approved (brand rules, the month's and the post's instructions), as `memoryLine` writes them. */
-const TEAM_LINE = /^(Brand rule|This month|This post): /;
+/**
+ * The lines of a brief's `lessons` the team wrote and approved (brand rules, the month's and the
+ * post's instructions, and the team's own lesson rules such as a "what's wrong" reason tapped on a
+ * picture), as `memoryLine` writes them.
+ */
+const TEAM_LINE = /^(Brand rule|This month|This post|The team's rule): /;
 
 /**
  * A revise or a fix builds its prompt from the brief stored at the last generate, so a rule the
@@ -2363,19 +2443,26 @@ async function reviewPostImage(env: Env, task: TaskRow, result: ImageBytes): Pro
   else return manualQA();
   const cleaned = text.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const parsed = JSON.parse(cleaned) as unknown;
-  const flags = parsePostReview(parsed, ctx);
+  // Hard findings hold the picture for a person; judgment notes are kept as remarks and hold nothing.
+  const { flags, remarks } = splitFindings(parsePostReview(parsed, ctx));
   return {
     found: false,
     count: 0,
     box: [],
     faces: facesIn(parsed),
-    productConcern: flags.some((f) => f.kind === "product" || f.kind === "size" || f.kind === "invented"),
-    notes: flags.length
-      ? `${flags.length} thing${flags.length > 1 ? "s" : ""} to check before publishing.`
-      : "Checked: the product matches its photo; no writing, bags, foreign items or extra people.",
+    productConcern: flags.some((f) => f.kind === "product" || f.kind === "invented"),
+    notes: reviewNotes(flags, remarks),
     automated: true,
     flags,
+    remarks,
   };
+}
+
+/** The review's one line for the card: what holds the picture, or that nothing does. */
+export function reviewNotes(flags: PostFlag[], remarks: PostFlag[]): string {
+  if (flags.length) return `${flags.length} thing${flags.length > 1 ? "s" : ""} to check before publishing.`;
+  if (remarks.length) return `Checked: nothing to fix. ${remarks.length} note${remarks.length > 1 ? "s" : ""} to read if you wish.`;
+  return "Checked: the product matches its photo; no writing, bags, foreign items or extra people.";
 }
 
 async function outputBytes(env: Env, task: Pick<TaskRow, "output">): Promise<ImageBytes> {
@@ -2396,8 +2483,11 @@ async function submitOpenAITask(
   task: TaskRow,
   lease: string,
   background?: Background,
-  /** Runs once the image is saved or has failed: the engine's chance to start the next one. */
-  onSettled?: () => Promise<void>,
+  /**
+   * The engine's chance to start the next one: called with `true` once the picture is saved (its
+   * review still runs), and with nothing once the image is settled (reviewed, or failed).
+   */
+  onSettled?: (early?: boolean) => Promise<void>,
 ): Promise<string> {
   const source = await first<SourceRow>(env.DB, "SELECT * FROM sources WHERE id = ?", task.source);
   if (!source) throw new StudioError("Original unavailable.", 404);
@@ -2504,13 +2594,21 @@ async function submitOpenAITask(
     : await makeOpenAIClient(env);
   const job = (async () => {
     try {
-      const result = await client.edit({
-        model: config.model!,
-        prompt,
-        images,
-        aspectRatio: config.ratio,
-        size: sizeOf(config, task),
-      });
+      // The made picture is held here only until it is handed to the store: nothing in this job
+      // keeps the 2K bytes alive through the review that follows.
+      let made: ImageBytes | null;
+      try {
+        made = await client.edit({
+          model: config.model!,
+          prompt,
+          images,
+          aspectRatio: config.ratio,
+          size: sizeOf(config, task),
+        });
+      } finally {
+        // The request is over: its reference pictures are let go before the result is stored and reviewed.
+        images.length = 0;
+      }
       const claimed = await run(
         env.DB,
         "UPDATE tasks SET status = 'finalizing', updated = ? WHERE id = ? AND status = 'processing' AND request_id = ?",
@@ -2519,13 +2617,20 @@ async function submitOpenAITask(
         requestId,
       );
       if (!claimed) return;
+      const take = (): ImageBytes => {
+        const picture = made!;
+        made = null;
+        return picture;
+      };
       await storeResultBytes(
         env,
         batch,
         config,
         { ...task, status: "finalizing", request_id: requestId },
-        result,
+        take(),
         null,
+        // The next picture starts in the background while this one is reviewed; it is never waited for here.
+        onSettled && background ? () => background(onSettled(true)) : undefined,
       );
     } catch (e) {
       await settleFailedAttempt(

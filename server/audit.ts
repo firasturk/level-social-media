@@ -19,6 +19,7 @@ import { decodeEntities } from "@shared/posts";
 import type { Config } from "@shared/config";
 import type { Post } from "@shared/posts";
 import type { QA, User } from "@shared/types";
+import { isHardFlag, type FlagKind } from "@shared/qa";
 import { parseWritingReview, WRITING_REVIEW_SCHEMA, writingReviewInstruction, type AuditFinding, type AuditReport } from "@shared/audit";
 
 const LAST_AUDIT = "audit_last";
@@ -274,8 +275,10 @@ async function checkMonths(env: Env, add: (f: AuditFinding) => void) {
         /* unreadable review */
       }
     }
-    const labels: Record<string, string> = { product: "product not like its photo", size: "wrong size or hold", invented: "invented items", text: "writing in the picture", bag: "bags", foreign: "foreign drinks or food", people: "people problems", tile: "drift from the grid tile", ailook: "AI-looking people" };
-    for (const [kind, posts] of byKind) add({ area: "months", severity: kind === "tile" ? "info" : "warn", title: `${posts.length} post${posts.length > 1 ? "s" : ""} flagged: ${labels[kind] ?? kind}`, detail: `Post${posts.length > 1 ? "s" : ""} ${[...new Set(posts)].sort((x, y) => x - y).join(", ")}.`, fix: "Open the Generate step: Fix it on each, or Fix all for me.", about });
+    // Only hard findings are stored in `flags` since 27 Nov 2026; a picture reviewed before then may
+    // still carry a judgment kind there, which is information, never a warning.
+    const labels: Record<string, string> = { product: "product not like its photo", size: "wrong size or hold", invented: "invented items", text: "writing in the picture", bag: "bags", foreign: "foreign drinks or food", people: "people problems", physics: "does not make physical sense", tile: "drift from the grid tile", ailook: "AI-looking people" };
+    for (const [kind, posts] of byKind) add({ area: "months", severity: isHardFlag({ kind: kind as FlagKind }) ? "warn" : "info", title: `${posts.length} post${posts.length > 1 ? "s" : ""} flagged: ${labels[kind] ?? kind}`, detail: `Post${posts.length > 1 ? "s" : ""} ${[...new Set(posts)].sort((x, y) => x - y).join(", ")}.`, fix: "Open the Generate step: Fix it on each, or Fix all for me.", about });
     // Captions and products.
     const noCaption = plan.filter((p) => tasks.some((t) => t.post === p.index && t.output) && !p.caption?.trim() && !tasks.find((t) => t.post === p.index)?.caption);
     if (noCaption.length) add({ area: "months", severity: "warn", title: `${noCaption.length} finished post${noCaption.length > 1 ? "s have" : " has"} no caption`, detail: `Post${noCaption.length > 1 ? "s" : ""} ${noCaption.map((p) => p.index).join(", ")}.`, fix: "Journey → Captions → Write from the pictures.", about });

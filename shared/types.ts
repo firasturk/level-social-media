@@ -107,8 +107,18 @@ export interface QA {
   offset?: number;
   centered?: boolean;
   automated: boolean;
-  /** Post review: what was found wrong (empty when the post passed). */
+  /**
+   * Post review: the HARD findings (a wrong product, writing, an invented item, a bag, foreign food,
+   * a state that makes no physical sense, a problem with the people). Only these hold the picture
+   * for a person; empty when nothing holds it.
+   */
   flags?: PostFlag[];
+  /**
+   * Post review: the judgment notes (its tile, its idea, the usual staging, the brand's look, an AI
+   * look, the size, a look-alike), in the same shape as `flags`. Information only: they never make
+   * the picture "review".
+   */
+  remarks?: PostFlag[];
 }
 
 export interface Task {
