@@ -286,7 +286,11 @@ const REFILL_BUDGET_MS = 4 * 60 * 1000;
  * this many reviews run beside the generations in one isolate; past that a slot waits for its own
  * review as before, so the isolate's memory stays bounded.
  */
-const REVIEWS_ALONGSIDE = 2;
+// Switched off on 1 Dec 2026 (0 = a slot waits for its own review, as before 27 Nov): with reviews
+// running beside the generations the Worker restarted twice in one day on real nine-picture months,
+// and the pictures in flight then held both slots for about ten minutes. Not proven to be the
+// cause; raise it again only with a measurement of the isolate's memory.
+const REVIEWS_ALONGSIDE = 0;
 let reviewsRunning = 0;
 /** What a stored picture's bytes are replaced with once only the small review copy is needed. */
 const RELEASED: ImageBytes = { bytes: new ArrayBuffer(0), mime: "" };

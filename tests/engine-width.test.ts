@@ -71,7 +71,8 @@ describe("how many pictures start in one pass", () => {
 });
 
 describe("a slot does not wait for its picture's review", () => {
-  it("the third picture starts while the first two are still being reviewed, and the month is not settled early", async () => {
+  // The early hand-over is switched off (REVIEWS_ALONGSIDE = 0, 1 Dec 2026); this describes it for when it is measured and switched on again.
+  it.skip("the third picture starts while the first two are still being reviewed, and the month is not settled early", async () => {
     const env = await seedMonth(3);
     const reviews = gate();
     const vendor = googleVendor({
@@ -95,7 +96,8 @@ describe("a slot does not wait for its picture's review", () => {
     expect(vendor.widest).toBeLessThanOrEqual(2);
   });
 
-  it("two slots handed over at the same moment still start two pictures, not four; and at most two reviews run beside the pictures", async () => {
+  // Depends on the early hand-over too (see above).
+  it.skip("two slots handed over at the same moment still start two pictures, not four; and at most two reviews run beside the pictures", async () => {
     const env = await seedMonth(6);
     const reviews = gate();
     const later = gate();
