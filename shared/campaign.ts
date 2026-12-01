@@ -4,6 +4,7 @@
  * turns it into posts; the reference pictures become private styles the posts follow.
  */
 import { CAPTION_WORDS, matchProduct, POST_TYPES, type Post, type PostType, parsePalette } from "./posts";
+import { creativeStandard, TEXTILE_PROPS } from "./creative-skill";
 
 export type GroupKind = "carousel" | "series";
 
@@ -85,13 +86,15 @@ export function briefPlanInstruction(r: {
       "An ingredients slide (no cup, no packaging) names the ingredients in \"ingredients\" exactly as the brief lists them, and nothing the brief does not mention; product stays \"\".",
       "A teaser slide hints at the product without revealing it whole (a part of the cup, a silhouette, the ingredients gathering).",
     ].join("\n"),
+    // The standard decides what the brief leaves open; a brand that sells clothing or fabric keeps them in its pictures.
+    creativeStandard({ sellsTextiles: r.products.some((p) => TEXTILE_PROPS.test(`${p.name} ${p.note}`)) }),
     [
       "FOR EACH POST:",
       `- type: one of ${POST_TYPES.filter((t) => t !== "offer" && t !== "greeting").join(", ")}.`,
       "- title: 2-4 words for the designer.",
       "- headline: the TEXT ON DESIGN. When the brief gives the text for a slide, copy it EXACTLY, letter for letter, same language; otherwise write it yourself, at most 6 words.",
       "- subline: a second short line or \"\".",
-      "- brief: the picture in 3-5 concrete sentences: set, light, camera angle and distance, what is in frame and where, how the product or the ingredients are staged, the mood; in the reference's style. No words, signs or typography described in the picture (the headline is added later). Nothing added to the product that the brief does not say.",
+      "- brief: the picture in 3-5 concrete sentences. The first says the idea in one sentence; the others give the set and its background colour, the light, the camera angle and distance, what is in frame and where, and how the product or the ingredients are staged; in the reference's style when one is attached. No words, signs or typography described in the picture (the headline is added later). Nothing added to the product that the brief does not say.",
       `- caption: at most ${CAPTION_WORDS} words in ${lang}; hashtags: 5-8 with #.`,
     ].join("\n"),
     r.brand.style?.trim() ? `BRAND STYLE: ${r.brand.style.trim().slice(0, 500)}` : "",

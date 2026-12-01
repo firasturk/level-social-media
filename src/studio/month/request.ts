@@ -4,6 +4,7 @@
  * each one falls back to, the keeper of what was typed but not sent, the feed's drag mapped to the
  * reorder route, and the few words the screen shows. Nothing here calls the server or touches the page.
  */
+import type { IdeaProposal } from "@shared/research";
 import { MAX_POST_COUNT, monthLabel } from "@shared/posts";
 
 /* ── A number of posts named in the text ── */
@@ -172,6 +173,16 @@ export const RUN_PATIENCE_MS = 150_000;
 
 export const runKeeper = (storage: Store | null) => monthKeeper<PlanningRun>("lsm-month-run", storage);
 
+/** A proposal waiting for its answer: the request it answers, the posts it is for, and the ideas turned down before it. */
+export interface KeptProposal {
+  text: string;
+  count: number;
+  proposal: IdeaProposal;
+  avoid: string[];
+}
+
+export const proposalKeeper = (storage: Store | null) => monthKeeper<KeptProposal>("lsm-month-proposal", storage);
+
 /* ── The feed's drag ── */
 
 /**
@@ -198,12 +209,12 @@ export function countLine(posts: number, approved: number, comments: number): st
   return [plural(posts, "post"), approved ? `${approved} approved` : "", comments ? plural(comments, "comment") : ""].filter(Boolean).join(" · ");
 }
 
-export type Phase = "last" | "grid" | "ideas" | "scenes" | "start";
+export type Phase = "research" | "last" | "grid" | "ideas" | "scenes" | "start";
 
 /** What is happening while a month is planned, in plain words, with the seconds it has taken. */
 export function phaseLine(phase: Phase, posts: number | null, seconds: number): string {
   const what =
-    phase === "last" ? "Starting from last month" : phase === "grid" ? "Reading the grid" : phase === "ideas" ? `Writing ${posts ? `${posts} ` : "the "}ideas` : phase === "scenes" ? "Setting each scene" : "Starting the pictures";
+    phase === "research" ? "Looking at Pinterest, Behance and Higgsfield for ideas" : phase === "last" ? "Starting from last month" : phase === "grid" ? "Reading the grid" : phase === "ideas" ? `Writing ${posts ? `${posts} ` : "the "}ideas` : phase === "scenes" ? "Setting each scene" : "Starting the pictures";
   return `${what}… ${Math.max(0, Math.round(seconds))}s`;
 }
 

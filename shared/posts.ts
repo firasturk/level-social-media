@@ -9,6 +9,7 @@ import { BODY_FONTS, HEADLINE_FONTS, LATIN_FONTS, type PostOverlayPatch } from "
 import { FULL_FRAME_RULE } from "./prompts";
 import { childOf } from "./cast";
 import { SAFE_WORDING_RULE } from "./safety";
+import { ideaBackground } from "./creative-skill";
 
 export const POST_TYPES = [
   "product",
@@ -1124,7 +1125,7 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
   if (b.type === "offer" || b.type === "quote" || b.type === "tip" || b.type === "testimonial" || b.wordsSpace)
     parts.push(HEADLINE_SPACE_RULE);
   const palette = b.campaign?.colours?.length
-    ? `COLOURS: the brief names these colours and they lead the picture, over the reference's colours: ${b.campaign.colours.join(", ")}. The backdrop, surfaces, props, fabrics and light are built from them (the first is the main background); the reference gives the composition, camera, set and mood, not its colours. The product keeps the exact colours of its photo and is never recoloured.`
+    ? `COLOURS: the brief names these colours and they lead the picture, over the reference's colours: ${b.campaign.colours.join(", ")}. The backdrop, surfaces, props, fabrics and light are built from them (the main background is ${ideaBackground(b.brief, b.campaign.colours) ?? b.campaign.colours[0]}); the reference gives the composition, camera, set and mood, not its colours. The product keeps the exact colours of its photo and is never recoloured.`
     : b.campaign
       ? `COLOURS: this post follows a campaign brief, so the month's palette does not apply. The backdrop, surfaces, props and light keep the colours, contrast and mood of the attached reference picture (a dark moody scene stays dark); the product keeps the exact colours of its photo and is never recoloured.`
       : b.styleKey
@@ -1134,7 +1135,7 @@ export function buildPostPrompt(raw: PostBrief, rawEdit = "", images: PromptImag
   if (palette) parts.push(palette);
   if (chosen && !b.styleKey)
     parts.push(
-      `BACKGROUND: the backdrop, wall and main surface behind the product are ${b.palette[0]}; the other chosen colours go to ${b.props?.trim() ? "the props, fabrics and accents" : "the surfaces, the light and the people's clothes"}.`,
+      `BACKGROUND: the backdrop, wall and main surface behind the product are ${(b.campaign ? ideaBackground(b.brief, b.palette) : null) ?? b.palette[0]}; the other chosen colours go to ${b.props?.trim() ? "the props, fabrics and accents" : "the surfaces, the light and the people's clothes"}.`,
     );
   if (b.exact && images.revision)
     parts.push(

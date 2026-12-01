@@ -1081,6 +1081,157 @@
   overflow: visible;
 }
 
+/* ── The proposed idea: read before anything is made ── */
+.m-proposal {
+  width: min(1040px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 4px 4px calc(var(--m-ask) + 8px);
+  animation: m-fade 0.6s ease both;
+}
+.m-proposal.is-busy {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.m-proposal .m-eyebrow {
+  margin: 0 0 10px;
+  font-family: var(--m-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--m-soft);
+}
+.m-proposal h2 {
+  margin: 0 0 10px;
+  font-size: clamp(28px, 3.6cqw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.m-proposal-line {
+  margin: 0 0 6px;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--m-ink);
+  text-wrap: pretty;
+}
+.m-proposal-look {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--m-soft);
+}
+.m-ideas {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  /* Three to a row, like the feed the ideas become. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@container (max-width: 860px) {
+  .m-ideas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.m-ideas li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--m-r-panel);
+  background: var(--m-surface);
+  animation: m-rise 0.6s ease both;
+}
+.m-idea-n {
+  flex: none;
+  width: 22px;
+  padding-top: 1px;
+  font-family: var(--m-mono);
+  font-size: 12px;
+  color: var(--m-soft);
+}
+.m-idea-body {
+  flex: 1;
+  min-width: 0;
+}
+.m-idea-body b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.m-tag {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: var(--m-r-pill);
+  border: 1px solid var(--m-line);
+  background: var(--m-ground);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--m-blue);
+  white-space: nowrap;
+}
+.m-idea-body p {
+  margin: 5px 0 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--m-ink);
+}
+.m-idea-body p:dir(rtl),
+.m-idea-body small:dir(rtl),
+.m-proposal h2:dir(rtl),
+.m-proposal-line:dir(rtl) {
+  font-family: var(--m-ar);
+}
+.m-idea-body small {
+  display: block;
+  font-size: 12px;
+  color: var(--m-soft);
+}
+.m-idea-ref {
+  flex: none;
+  width: 54px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--m-soft);
+  text-decoration: none;
+}
+.m-idea-ref img,
+.m-refs img {
+  display: block;
+  width: 54px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: var(--m-r-control);
+  background: var(--m-line);
+}
+.m-idea-ref span {
+  display: block;
+  margin-top: 3px;
+}
+.m-refs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.m-refs a {
+  flex: none;
+}
+.m-refs img {
+  width: 44px;
+  height: 56px;
+}
+.m-proposal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 4px 0 18px;
+}
+
 /* ── A narrower window: the headline sits above the grid ── */
 @container (max-width: 980px) {
   .m-compose {

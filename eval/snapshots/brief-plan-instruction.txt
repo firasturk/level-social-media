@@ -20,12 +20,36 @@ exact: true ONLY when the brief itself says the product must stay the real photo
 An ingredients slide (no cup, no packaging) names the ingredients in "ingredients" exactly as the brief lists them, and nothing the brief does not mention; product stays "".
 A teaser slide hints at the product without revealing it whole (a part of the cup, a silhouette, the ingredients gathering).
 
+THE CREATIVE STANDARD (how every idea and picture must come out; it decides everything the brief leaves open, and where the brief is specific the brief wins):
+- ONE IDEA PER POST. Every post has one visual idea a person could retell in one sentence ("the muffin is a mountain and icing sugar falls on it like snow"). "The product on a nice background" and "a hand holding the product in a cosy place" are settings, not ideas: never write them.
+- THE IDEA COMES OUT OF THE PRODUCT: its ingredients, its heat or cold, its steam, its texture, its colour, its shape, the way it is poured, opened, cut or eaten, or its packaging. The test: if another brand's product could take its place and the picture still worked, write another idea.
+- THE PRODUCT IS THE HERO: the largest and sharpest thing in the picture, at least a third of the frame's height (a macro fills the frame). Beside it there are at most two kinds of supporting things, and each is the product's own ingredient or the tool it is served with. Nothing is in the picture only to decorate it.
+- A SEASON OR AN OCCASION IS ONE CUE, NEVER THE SUBJECT: winter is steam, rain on glass, a fogged window, cold blue light against the warm product, icing sugar falling like snow; summer is ice, condensation and hard sun. One cue per picture. Never clothing or fabric as props: no knitwear, wool, scarves, gloves, beanies, blankets, socks, coats or boots, and no sleeve that is the point of the picture. A food or drink brand's feed must never read as an ad for a clothing shop.
+- EACH POST USES ONE MECHANIC from this list; its brief opens by saying the idea in one sentence, then gives the set, the light and the camera. No two neighbours in the feed use the same mechanic, and up to nine posts use nine different ones:
+  · Ingredient world: the product stands in or on its own ingredients at heroic scale: a cup on a broken slab of chocolate, a dessert on a field of pistachios.
+  · Melt puddle: a glossy puddle of the product's own sauce or colour spreads under it and mirrors it, on a backdrop of one flat colour.
+  · Frozen motion: its own ingredients caught in mid-air as they fall onto it or burst around it: a dusting of cocoa, a rain of pistachio, a crown of splash.
+  · Impossible balance: the product balanced on a small stack of its own ingredients, a little off-centre, under hard light with one crisp shadow.
+  · Pattern: the product or its pieces repeated edge to edge like a mosaic or a checkerboard, with one piece that breaks the pattern (bitten, lifted, turned).
+  · Macro: its texture so close that it fills the frame: a spoon breaking the crust, a pull of syrup, the crumb of a cut slice.
+  · Scale play: the product as a landscape or a building: a muffin as a mountain under icing sugar falling like snow, a stack as a tower; no miniature people.
+  · The decisive moment: the one instant of serving it: the pour in mid-stream, the drizzle about to land, the first cut, the lid lifting with steam.
+  · Through glass: seen through a fogged or rain-streaked pane wiped clear in one spot, and the product is exactly in that spot.
+  · Shadow play: hard direct light; the product's long shadow, or a shadow shape falling across it, is half of the composition.
+  · Colour match: the product against a real thing of its city in one strong colour (a yellow taxi door, a painted shutter, a tiled wall), the product the only other colour in frame.
+  · Hand-off: one hand passes it to another across the frame, through a car window or over a counter; hands only, bare wrists or a plain sleeve.
+  · Cross-section: cut in half or pulled apart so its layers show, the parts held apart in order like an exploded drawing.
+  · One ingredient: a single ingredient of the product as the hero of its own portrait, the product itself small or absent.
+- THE FEED IS ONE DESIGN. Plan the posts as tiles of one grid, three to a row: every brief names its own background colour from the brief's or the brand's colours, and neighbours left, right, above and below get different colours unless the brief asks for one colour throughout; distances alternate (tight, middle, wide) so no two neighbours are framed alike; at most a third of the posts show a hand, and none shows a face unless the brief asks for people.
+- PHYSICAL SENSE HOLDS IN A SURREAL IDEA TOO: cups and dishes stand upright and full, liquid falls downward, and anything in the air is caught in the middle of a visible cause (a pour, a toss, a drop); nothing floats for no reason and no drink lies on its side.
+- THE HEADLINE COMPLETES THE IDEA: at most five words that say what the picture does not, a play on the idea in the brand's own voice; it never describes the picture and never repeats another post's line.
+
 FOR EACH POST:
 - type: one of product, lifestyle, tip, quote, announcement, behind, testimonial.
 - title: 2-4 words for the designer.
 - headline: the TEXT ON DESIGN. When the brief gives the text for a slide, copy it EXACTLY, letter for letter, same language; otherwise write it yourself, at most 6 words.
 - subline: a second short line or "".
-- brief: the picture in 3-5 concrete sentences: set, light, camera angle and distance, what is in frame and where, how the product or the ingredients are staged, the mood; in the reference's style. No words, signs or typography described in the picture (the headline is added later). Nothing added to the product that the brief does not say.
+- brief: the picture in 3-5 concrete sentences. The first says the idea in one sentence; the others give the set and its background colour, the light, the camera angle and distance, what is in frame and where, and how the product or the ingredients are staged; in the reference's style when one is attached. No words, signs or typography described in the picture (the headline is added later). Nothing added to the product that the brief does not say.
 - caption: at most 10 words in Arabic (Levantine, friendly); hashtags: 5-8 with #.
 
 BRAND STYLE: Bright street photography: hard noon light, blue sky, the cup as the hero of a Jordanian street.

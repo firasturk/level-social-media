@@ -15,6 +15,13 @@ export interface Skill {
 
 export const SKILLBOOK: Skill[] = [
   {
+    id: "creative",
+    title: "Creative research and ideas",
+    what: "Before a month is planned: searches Pinterest (and Behance projects pinned there) and looks through Higgsfield's product-shot templates, reads the pictures it found and proposes one concept with one idea per post by the creative standard (one idea out of the product, a named mechanic, the season as one cue, no clothing as props, the feed as one design). The month is planned, written into prompts and made only after a person accepts the idea.",
+    where: "The Month screen: a request on an empty month shows the idea first, with Make this grid and Other ideas.",
+    files: ["shared/creative-skill.ts", "shared/research.ts", "server/posts.ts", "src/studio/month/MonthScreen.tsx"],
+  },
+  {
     id: "autopilot",
     title: "Autopilot",
     what: "Runs the whole journey for a client: reads its profile, picks products from Drive, picks the grid, writes ideas and shots, fixes, generates, writes captions and sets the typography.",

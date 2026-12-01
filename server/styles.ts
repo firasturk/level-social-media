@@ -196,10 +196,12 @@ export async function styleRow(env: Env, id: string): Promise<StyleRow | null> {
 
 /* ───────────── Collecting pins ───────────── */
 
-interface Pin {
+export interface Pin {
   pin: string;
   url: string;
   note: string;
+  /** Where the pin's picture was published (behance.net, a brand's site), when Pinterest says. */
+  domain?: string;
 }
 
 /** One page of Pinterest search results (best effort: Pinterest may answer a server with nothing). */
@@ -221,7 +223,7 @@ export async function searchPins(query: string): Promise<Pin[]> {
   if (!r.ok) return [];
   const d = (await r.json().catch(() => null)) as {
     resource_response?: {
-      data?: { results?: { id?: string; title?: string; grid_title?: string; description?: string; images?: Record<string, { url?: string }> }[] };
+      data?: { results?: { id?: string; title?: string; grid_title?: string; description?: string; domain?: string; images?: Record<string, { url?: string }> }[] };
     };
   } | null;
   return (d?.resource_response?.data?.results ?? [])
@@ -229,6 +231,7 @@ export async function searchPins(query: string): Promise<Pin[]> {
       pin: String(x.id ?? ""),
       url: x.images?.["736x"]?.url ?? x.images?.orig?.url ?? "",
       note: [x.grid_title || x.title, x.description].filter(Boolean).join(" · ").slice(0, 1500),
+      domain: String(x.domain ?? "").toLowerCase().slice(0, 80),
     }))
     .filter((p) => p.pin && /^https:\/\/i\.pinimg\.com\//.test(p.url));
 }

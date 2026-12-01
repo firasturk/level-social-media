@@ -35,7 +35,7 @@ interface MonthRequest {
   };
   dropTarget(order: number[], from: number, onto: number): { index: number; before: number | null } | null;
   countLine(posts: number, approved: number, comments: number): string;
-  phaseLine(phase: "last" | "grid" | "ideas" | "scenes" | "start", posts: number | null, seconds: number): string;
+  phaseLine(phase: "research" | "last" | "grid" | "ideas" | "scenes" | "start", posts: number | null, seconds: number): string;
   makingLine(done: number, of: number): string;
   knownLine(client: { logo: boolean; colors: unknown[]; fonts?: { headline?: string; body?: string }; fontFiles?: unknown[] }, facts: { products: number; lastMonth: string | null }): { known: string[]; missing: string[] };
   suggestions(lastMonth: string | null): { label: string; text?: string; opens?: "grid" }[];
@@ -237,6 +237,7 @@ describe("the few words on the screen", () => {
   });
 
   it("the status line says what is happening, with the seconds", () => {
+    expect(phaseLine("research", 9, 12.4)).toBe("Looking at Pinterest, Behance and Higgsfield for ideas… 12s");
     expect(phaseLine("grid", 9, 12.2)).toBe("Reading the grid… 12s");
     expect(phaseLine("ideas", 9, 41)).toBe("Writing 9 ideas… 41s");
     expect(phaseLine("ideas", null, 3)).toBe("Writing the ideas… 3s");

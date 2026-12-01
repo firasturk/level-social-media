@@ -221,6 +221,16 @@ async function startStatic() {
       // The month itself.
       if (path === "/api/studio/batch" && method === "POST") return json({ id: newMonth(body.config) });
       if (path === "/api/studio/batch" || path === "/api/studio/tick") return m ? json(payload(m)) : json({ error: "No such month." }, 404);
+      // Ideas first: the request is researched and one concept proposed; nothing of the month changes.
+      if (path === "/api/studio/posts/research" && m) {
+        await sleep(900);
+        const ideas = Array.from({ length: body.count }, (_, i) => ({ n: i + 1, product: `Drink ${i + 1}`, mechanic: i % 2 ? "Macro" : "Melt puddle", idea: `The drink ${i + 1} stands in a glossy puddle of its own syrup on one flat colour.`, say: `Idea ${i + 1}: the drink in its own puddle`, headline: `Line ${i + 1}`, background: i % 2 ? "red" : "turquoise", ref: i === 0 ? 1 : 0 }));
+        const turnedDown = (body.avoid ?? []).length;
+        return json({
+          ok: true,
+          proposal: { at: Date.now(), request: body.brief, concept: turnedDown ? "Second concept" : "Warmth comes out of the cup", line: "Every post is one trick the drink itself plays.", look: "Turquoise and red, tile by tile.", ideas, refs: [{ n: 1, source: "higgsfield", title: "Paint Puddle", image: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", link: "https://higgsfield.ai/marketing-studio" }], read: { pinterest: 0, behance: 0, higgsfield: 1 }, notes: [] },
+        });
+      }
       // Planning: a brief read into a draft, the draft applied; or the month planned from a grid.
       if (path === "/api/studio/posts/campaign/draft" && m) {
         await sleep(flags.draftMs);
@@ -440,8 +450,25 @@ try {
   result.keptAfterReload = await page.locator(".m-ask textarea").inputValue();
   if (result.keptAfterReload !== "9 posts for December: summer drinks, one offer") errors.push(`After a reload the box holds "${result.keptAfterReload}", not what was typed.`);
 
-  // 2 · Enter: planned, then made, with no confirmation and no screen in between.
+  // 2 · Enter: the request is researched and one idea is proposed; nothing is planned or made before it is accepted.
   await page.locator(".m-ask textarea").press("Enter");
+  await page.locator(".m-status.on", { hasText: /Looking at Pinterest, Behance and Higgsfield for ideas… \d+s/ }).waitFor({ state: "visible", timeout: 10000 });
+  await page.locator(".m-proposal h2").waitFor({ state: "visible", timeout: 10000 });
+  result.proposal = { concept: await page.locator(".m-proposal h2").innerText(), ideas: await page.locator(".m-ideas li").count(), read: await page.locator(".m-proposal .m-eyebrow").innerText(), box: await page.locator(".m-ask textarea").inputValue(), draftsBefore: called("/api/studio/posts/campaign/draft").length, madeBefore: called("/api/studio/posts/generate").length };
+  if (result.proposal.concept !== "Warmth comes out of the cup" || result.proposal.ideas !== 9) errors.push(`The proposal shows "${result.proposal.concept}" with ${result.proposal.ideas} ideas, not the concept and its 9 ideas.`);
+  if (!/1 Higgsfield template/.test(result.proposal.read)) errors.push(`The proposal does not say what was read: "${result.proposal.read}".`);
+  if (result.proposal.draftsBefore || result.proposal.madeBefore) errors.push("Something was planned or made before the idea was accepted.");
+  if (result.proposal.box) errors.push(`The request is still in the box under its proposal: "${result.proposal.box}".`);
+  await shot(page, "2-proposal");
+  // A reload keeps the proposal; "Other ideas" asks for another concept and names the ones turned down.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator(".m-proposal h2").waitFor({ state: "visible", timeout: 10000 }).catch(() => errors.push("After a reload the proposal is gone."));
+  await page.locator('[data-action="other-ideas"]').click();
+  await page.locator(".m-proposal h2", { hasText: "Second concept" }).waitFor({ state: "visible", timeout: 10000 }).catch(() => errors.push("“Other ideas” did not bring another concept."));
+  result.otherIdeas = { calls: called("/api/studio/posts/research").length, avoid: (called("/api/studio/posts/research")[1]?.body.avoid ?? []).length };
+  if (result.otherIdeas.calls !== 2 || result.otherIdeas.avoid !== 9) errors.push(`“Other ideas” sent ${result.otherIdeas.calls} research calls and named ${result.otherIdeas.avoid} ideas to avoid.`);
+  // Accepted: planned, then made, with no confirmation and no screen in between.
+  await page.locator('[data-action="accept-idea"]').click();
   await page.locator(".m-status.on", { hasText: /Writing 9 ideas… \d+s/ }).waitFor({ state: "visible", timeout: 10000 });
   await page.waitForTimeout(1300);
   result.planningStatus = await status(page);
@@ -483,6 +510,8 @@ try {
   const order = calls.filter((c) => /campaign\/draft$|\/apply$|posts\/generate$/.test(c.path)).map((c) => c.path.split("/").pop());
   if (order.join(",") !== "draft,apply,generate") errors.push(`The request was not planned and then made in one go (calls: ${order.join(", ")}).`);
   if (!/^9 posts for December: summer drinks, one offer/.test(result.brief) || !/For Habibah, December 2026\./.test(result.brief)) errors.push(`The planner was sent "${result.brief}".`);
+  if (!/ACCEPTED IDEAS/.test(result.brief) || !/CONCEPT: Second concept/.test(result.brief) || !/POST 9\. Product: Drink 9\./.test(result.brief)) errors.push("The planner was not sent the accepted ideas.");
+  if (await page.locator(".m-proposal").count()) errors.push("The proposal is still on the screen after its month was planned.");
   if (!called("/api/studio/posts/campaign/draft")[0]?.body.only) errors.push("The request did not ask for the month to be these posts alone.");
   if (called("/api/studio/posts/generate")[0]?.body.indexes) errors.push("The first Make named posts instead of making the month.");
   if (result.confirmsAfterMaking) errors.push(`A confirmation dialog was shown ${result.confirmsAfterMaking} time(s) before the pictures of a 9-post month.`);
@@ -688,6 +717,8 @@ try {
   await page.locator(".m-hello h1.on").waitFor({ state: "visible", timeout: 10000 });
   await page.locator(".m-ask textarea").fill("6 posts: winter drinks");
   await page.locator(".m-ask textarea").press("Enter");
+  await page.locator('[data-action="accept-idea"]').waitFor({ state: "visible", timeout: 10000 });
+  await page.locator('[data-action="accept-idea"]').click();
   await page.locator(".m-status.on", { hasText: /Writing 6 ideas/ }).waitFor({ state: "visible", timeout: 10000 });
   await page.waitForTimeout(600);
   await page.reload({ waitUntil: "domcontentloaded" });

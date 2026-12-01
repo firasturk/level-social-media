@@ -86,6 +86,7 @@
     "@shared/style-layers": "./shared/style-layers.ts",
     "@shared/layouts": "./shared/layouts.ts",
     "@shared/month-merge": "./shared/month-merge.ts",
+    "@shared/research": "./shared/research.ts",
   },
   "triggers": { "crons": ["* * * * *"] },
   // Run near the US-hosted engines; Gemini refuses requests from some regions.

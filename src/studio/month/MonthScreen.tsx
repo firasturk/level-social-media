@@ -33,6 +33,7 @@ import type { Card } from "../IntentCard";
 import MediaIntake from "../MediaIntake";
 import type { IntakeAnswer, MediaRoute } from "../mediaApi";
 import { applyPlanDraft, draftCampaign, fillGridProducts, planFromGrid, writePostScenes } from "../planCalls";
+import { briefWithIdeas, ideaLine, readLine, SOURCE_LABEL, type IdeaProposal } from "@shared/research";
 import type { Page } from "../Sidebar";
 import StyleScreen, { styleThumb } from "../StyleGallery";
 import GridTiles from "./GridTiles";
@@ -59,6 +60,8 @@ import {
   type PlanningRun,
   type Unsent,
   type WrongKind,
+  proposalKeeper,
+  type KeptProposal,
 } from "./request";
 import "./month.css";
 
@@ -201,6 +204,10 @@ function Month(p: MonthScreenProps) {
   const runs = useMemo(() => runKeeper(store()), []);
   const [unsent, setUnsent] = useState<Unsent>(() => keep.read(client.id, month));
   useEffect(() => keep.write(client.id, month, unsent), [keep, client.id, month, unsent]);
+  /** The idea proposed for this month's request, until it is accepted, changed or put aside. */
+  const proposals = useMemo(() => proposalKeeper(store()), []);
+  const [proposal, setProposal] = useState<KeptProposal | null>(() => proposals.read(client.id, month));
+  useEffect(() => proposals.write(client.id, month, proposal), [proposals, client.id, month, proposal]);
 
   const [selected, setSelected] = useState<number | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
@@ -263,6 +270,12 @@ function Month(p: MonthScreenProps) {
       keep.write(client.id, month, { ...kept, text: run.text, grid: run.grid });
       return;
     }
+    // An accepted idea that could not be planned is still on the screen: it is accepted again, not typed again.
+    if (proposals.read(client.id, month)) {
+      setPhase(null);
+      toast.error(`${why} The idea is still here: press “Make this grid” to try again.`, { duration: 12000 });
+      return;
+    }
     setUnsent((u) => ({ ...u, text: run.text, grid: run.grid }));
     setPhase(null);
     toast.error(`${why} Your request is back in the box: press Enter to try again.`, { duration: 12000 });
@@ -302,9 +315,36 @@ function Month(p: MonthScreenProps) {
     await makeAll();
   };
 
-  const planMonth = async (text: string, grid: Unsent["grid"]) => {
+  /**
+   * Ideas first: the request is researched (Pinterest, Behance, Higgsfield) and one concept is
+   * proposed, an idea per post. Nothing is planned or made until a person accepts it.
+   */
+  const research = async (text: string, avoid: string[] = []) => {
     if (PLANNING.has(key)) return;
-    const count = (grid ? gridPostCount(text, grid.tiles) : postsNamed(text)) ?? (grid?.tiles || DEFAULT_POSTS);
+    const count = postsNamed(text) ?? DEFAULT_POSTS;
+    const at = Date.now();
+    PLANNING.add(key);
+    setAnswer(null);
+    show("research", at, count);
+    try {
+      const id = live.current.batchId ?? (await live.current.ensurePlan());
+      const r = await post<{ proposal: IdeaProposal }>("/api/studio/posts/research", { batch: id, brief: buildBrief(text, { client: client.name, month, count }), count, avoid: avoid.length ? avoid.slice(-40) : undefined }, 300_000);
+      if (!alive.current) return;
+      setProposal({ text, count, proposal: r.proposal, avoid });
+      setUnsent((u) => ({ ...u, text: "" }));
+    } catch (e) {
+      if (!leaving && alive.current) toast.error(`${plain(e, "The ideas could not be written.")} Your request is kept: press Enter to try again.`, { duration: 12000 });
+    } finally {
+      PLANNING.delete(key);
+      if (alive.current) setPhase(null);
+    }
+  };
+
+  const planMonth = async (text: string, grid: Unsent["grid"], accepted?: IdeaProposal) => {
+    if (PLANNING.has(key)) return;
+    // A month that follows a grid, or starts from last month, has its ideas already; any other request is researched first.
+    if (!grid && !accepted && !wantsLastMonth(text, live.current.previousMonth)) return research(text);
+    const count = (grid ? gridPostCount(text, grid.tiles) : accepted ? accepted.ideas.length : postsNamed(text)) ?? (grid?.tiles || DEFAULT_POSTS);
     const run: PlanningRun = { kind: grid ? "grid" : "brief", at: Date.now(), text, grid, count, step: "plan" };
     PLANNING.add(key);
     runs.write(client.id, month, run);
@@ -326,7 +366,8 @@ function Month(p: MonthScreenProps) {
         // The grid's posts get their products by themselves; a post left without one says so when it is made.
         await fillGridProducts(id).catch(() => undefined);
       } else {
-        const draft = await draftCampaign(id, buildBrief(text, { client: client.name, month, count }), [], true);
+        const brief = buildBrief(text, { client: client.name, month, count });
+        const draft = await draftCampaign(id, accepted ? briefWithIdeas(brief, accepted) : brief, [], true);
         await applyPlanDraft(draft.id);
       }
       await finishPlan(id, run);
@@ -418,10 +459,30 @@ function Month(p: MonthScreenProps) {
     }
   };
 
+  /** The proposal is accepted: its posts are planned and their pictures made. */
+  const acceptProposal = () => {
+    if (!proposal) return;
+    void planMonth(proposal.text, null, proposal.proposal);
+  };
+  // The month has its posts: the proposal has done its work.
+  useEffect(() => {
+    if (!empty && proposal) setProposal(null);
+  }, [empty, proposal]);
+  /** Another concept for the same request; none of the ideas shown so far comes back. */
+  const otherIdeas = (change = "") => {
+    if (!proposal) return;
+    const avoid = [...proposal.avoid, ...proposal.proposal.ideas.map(ideaLine)];
+    const text = change ? `${proposal.text}\n\nAfter the first proposal the team asked: ${change}` : proposal.text;
+    void research(text, avoid);
+  };
+
   const send = async () => {
     const text = unsent.text.trim();
     const grid = unsent.grid;
     if (!text && !grid) return;
+    // Words typed under a proposal change it: the ideas are written again with them.
+    if (empty && proposal && text && !grid) return otherIdeas(text);
+    if (empty && proposal) setProposal(null);
     if (empty) return planMonth(text, grid);
     if (grid) {
       const ok = await askConfirm(`Plan ${monthLabel(month)} again from this grid? The ${plan.length} post${plan.length === 1 ? "" : "s"} it has now are kept under Versions, and pictures already made stay until they are made again.`, { ok: "Plan it from the grid", danger: false, cancel: "Keep the month as it is" });
@@ -574,9 +635,15 @@ function Month(p: MonthScreenProps) {
                 : { text: `${counts.remaining} picture${counts.remaining === 1 ? " is" : "s are"} still to make.`, action: { label: counts.remaining === 1 ? "Make it" : "Make them", run: () => void makeAll() } }
               : null;
 
+  // The proposal is read until it is accepted; while its month is written the feed takes its place.
+  const showProposal = empty && !!proposal && !p.loading && (!planning || phase?.phase === "research");
   const placeholder = planning
-    ? "The month is being written…"
-    : empty
+    ? phase?.phase === "research"
+      ? "Looking for ideas…"
+      : "The month is being written…"
+    : empty && proposal
+      ? "Want it different? Write how, then press Enter"
+      : empty
     ? unsent.grid
       ? "Add a line if you like, then press Enter"
       : `9 posts for ${monthName}: what should they show?`
@@ -647,7 +714,78 @@ function Month(p: MonthScreenProps) {
             )}
           </p>
           <div className="m-compose">
-            {empty && !planning && !p.loading && (
+            {proposal && showProposal && (
+              <section className={`m-proposal ${planning ? "is-busy" : ""}`} aria-label="The proposed idea">
+                <p className="m-eyebrow">The idea · {readLine(proposal.proposal)}</p>
+                <h2 dir="auto">{proposal.proposal.concept}</h2>
+                {proposal.proposal.line && (
+                  <p className="m-proposal-line" dir="auto">
+                    {proposal.proposal.line}
+                  </p>
+                )}
+                {proposal.proposal.look && (
+                  <p className="m-proposal-look" dir="auto">
+                    {proposal.proposal.look}
+                  </p>
+                )}
+                <div className="m-proposal-actions">
+                  <button type="button" className="m-btn solid" data-action="accept-idea" onClick={acceptProposal} disabled={planning} title="Plan these posts and make their pictures">
+                    Make this grid
+                  </button>
+                  <button type="button" className="m-btn" data-action="other-ideas" onClick={() => otherIdeas()} disabled={planning} title="Another concept for the same request">
+                    Other ideas
+                  </button>
+                  <button
+                    type="button"
+                    className="m-link"
+                    disabled={planning}
+                    onClick={() => {
+                      setUnsent((u) => ({ ...u, text: u.text || proposal.text }));
+                      setProposal(null);
+                    }}
+                  >
+                    Not now
+                  </button>
+                </div>
+                <ol className="m-ideas">
+                  {proposal.proposal.ideas.map((i) => {
+                    const ref = proposal.proposal.refs.find((r) => r.n === i.ref);
+                    return (
+                      <li key={i.n} title={i.idea}>
+                        <span className="m-idea-n">{i.n}</span>
+                        <div className="m-idea-body">
+                          <b dir="auto">{i.product || "Post"}</b>
+                          <span className="m-tag">{i.mechanic}</span>
+                          <p dir="auto">{i.say}</p>
+                          <small dir="auto">
+                            {i.headline ? `“${i.headline}”` : ""}
+                            {i.headline && i.background ? " · " : ""}
+                            {i.background}
+                          </small>
+                        </div>
+                        {ref && (
+                          <a className="m-idea-ref" href={ref.link} target="_blank" rel="noreferrer" title={`From ${SOURCE_LABEL[ref.source]}${ref.title ? `: ${ref.title}` : ""}. The idea borrows its mechanic, not the picture.`}>
+                            <img src={ref.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                            <span>{SOURCE_LABEL[ref.source]}</span>
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+                {proposal.proposal.refs.length > 0 && (
+                  <div className="m-refs" aria-label="What was looked at">
+                    {proposal.proposal.refs.map((r) => (
+                      <a key={r.n} href={r.link} target="_blank" rel="noreferrer" title={`${SOURCE_LABEL[r.source]}${r.title ? `: ${r.title}` : ""}`}>
+                        <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {proposal.proposal.notes.length > 0 && <p className="m-known">{proposal.proposal.notes.join(" ")}</p>}
+              </section>
+            )}
+            {empty && !proposal && !planning && !p.loading && (
               <section className="m-hello">
                 <h1 className={revealed ? "on" : ""} aria-label={headline}>
                   {headline.split(" ").map((w, i) => (
@@ -689,7 +827,7 @@ function Month(p: MonthScreenProps) {
                 </p>
               </section>
             )}
-            <section className="m-feed">
+            <section className="m-feed" hidden={showProposal}>
               <div className="m-feed-head">
                 <span className="m-avatar" aria-hidden>
                   {p.logoSrc ? <img src={p.logoSrc} alt="" /> : initials(client.name)}

@@ -26,7 +26,20 @@ import { cleanGrid, testGridLayout, testGridPrompt, tileCell, type TestGridInfo 
 import { PALETTE_SOURCES, type PaletteSource } from "@shared/palette-source";
 import { ambassadorRows, type AmbassadorRow } from "./ambassadors";
 import { castLook } from "@shared/cast";
-import { readPicture, storeBytes, styleRow, type StyleRow } from "./styles";
+import { readPicture, searchPins, storeBytes, styleRow, type Pin, type StyleRow } from "./styles";
+import {
+  HIGGSFIELD_GALLERY,
+  higgsfieldShotImage,
+  parseProposal,
+  parseResearchQueries,
+  pickShots,
+  PROPOSAL_SCHEMA,
+  proposalInstruction,
+  RESEARCH_QUERIES_SCHEMA,
+  researchQueriesInstruction,
+  type ResearchQueries,
+  type ResearchRef,
+} from "@shared/research";
 import { instagramPostSlides } from "./meta";
 import { BRIEF_PLAN_SCHEMA, briefMonth, briefPlanInstruction, parseBriefPlan } from "@shared/campaign";
 import { draftDiff, type DraftDiff, type DraftKind, type DraftMode, type DraftStatus, type PlanDraft } from "@shared/draft";
@@ -4564,6 +4577,105 @@ const draftJson = (r: DraftRow): PlanDraft => ({ id: r.id, batch: r.batch, kind:
  * what is new, what would change, what stays, and which pictures would belong to an older idea.
  * One open draft per month: a new one replaces the earlier unapplied draft.
  */
+/**
+ * Creative research for a request (1 Dec 2026): before a month is planned, the studio searches
+ * Pinterest (Behance projects where they are pinned there), looks through Higgsfield's product-shot
+ * templates, reads the pictures it found and proposes one concept with an idea per post. Nothing
+ * of the month changes: the proposal goes back to the person, who accepts it or asks for another.
+ */
+postRoutes.post("/research", async (c) => {
+  const d = await body(
+    c,
+    z.object({
+      batch: z.string().min(1),
+      brief: z.string().min(10).max(4000),
+      count: z.number().int().min(1).max(MAX_POST_COUNT),
+      /** Ideas already shown and turned down. */
+      avoid: z.array(z.string().max(400)).max(40).optional(),
+    }),
+  );
+  const b = await ownedPlan(c.env, c.get("user"), d.batch);
+  const config = JSON.parse(b.config) as Config;
+  const client = await clientRow(c.env, config.client);
+  const sources = await all<SourceRow>(c.env.DB, "SELECT id, name, stem, key, reference_key, kind, role, note, category FROM sources WHERE batch = ? AND kind = 'product' ORDER BY name", b.id);
+  const names = [...new Set(sources.map(productName))];
+  const drive = (await clientDrivePhotos(c.env, client.id).catch(() => [] as Awaited<ReturnType<typeof clientDrivePhotos>>)).filter(
+    (p) => !p.video && !!p.kind && PRODUCT_KINDS.has(p.kind) && !names.some((n) => n.toLowerCase() === p.name.toLowerCase()),
+  );
+  const products = [
+    ...sources.map((x) => ({ name: productName(x), note: x.note ?? "" })),
+    ...[...new Map(drive.map((p) => [p.name.toLowerCase(), p])).values()].slice(0, 60).map((p) => ({ name: p.name, note: p.note ?? "" })),
+  ];
+  const notes: string[] = [];
+  let q: ResearchQueries = { topic: "", pinterest: [], behance: [], higgsfield: [] };
+  try {
+    q = parseResearchQueries(parseJson<unknown>(await askText(c.env, researchQueriesInstruction({ client: client.name, request: d.brief, products: products.map((p) => p.name) }), RESEARCH_QUERIES_SCHEMA)));
+  } catch (e) {
+    console.error("[research] searches", errorMessage(e));
+  }
+  // Behance refuses a server, so its projects are read where they are pinned on Pinterest.
+  const lists = await Promise.all([...q.pinterest, ...q.behance.map((x) => `${x} behance`)].map((x) => searchPins(x).catch(() => [] as Pin[])));
+  const fromBehance = (p: Pin) => /behance/.test(p.domain ?? "");
+  const seen = new Set<string>();
+  const take = (want: (p: Pin) => boolean, max: number): Pin[] => {
+    const out: Pin[] = [];
+    // The best of every search in turn, so one search does not fill the board.
+    for (let i = 0; i < 12 && out.length < max; i++)
+      for (const list of lists) {
+        const p = list.filter(want)[i];
+        if (!p || seen.has(p.pin) || out.length >= max) continue;
+        seen.add(p.pin);
+        out.push(p);
+      }
+    return out;
+  };
+  const behance = take(fromBehance, 6);
+  const pins = take((p) => !fromBehance(p), 8);
+  const small = (url: string) => url.replace("/736x/", "/474x/");
+  const wanted: Omit<ResearchRef, "n">[] = [
+    ...pins.map((p) => ({ source: "pinterest" as const, title: p.note.split(" · ")[0].slice(0, 120), image: small(p.url), link: `https://www.pinterest.com/pin/${p.pin}/` })),
+    ...behance.map((p) => ({ source: "behance" as const, title: p.note.split(" · ")[0].slice(0, 120), image: small(p.url), link: `https://www.pinterest.com/pin/${p.pin}/` })),
+    ...pickShots(q.higgsfield).map((x) => ({ source: "higgsfield" as const, title: x.name, image: higgsfieldShotImage(x.id), link: HIGGSFIELD_GALLERY })),
+  ];
+  const read = await Promise.all(
+    wanted.map(async (w) => {
+      try {
+        const r = await fetch(w.image, { headers: { Accept: "image/*" }, signal: AbortSignal.timeout(15_000) });
+        const mime = (r.headers.get("content-type") || "").split(";")[0];
+        if (!r.ok || !mime.startsWith("image/")) return null;
+        const bytes = await r.arrayBuffer();
+        return bytes.byteLength > 1_500_000 || bytes.byteLength < 500 ? null : { ref: w, bytes, mime };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const got = read.filter((x): x is NonNullable<typeof x> => !!x);
+  const refs: ResearchRef[] = got.map((x, i) => ({ ...x.ref, n: i + 1 }));
+  if (!refs.some((r) => r.source === "pinterest")) notes.push("Pinterest answered nothing for these searches this time.");
+  if (!refs.some((r) => r.source === "behance")) notes.push("No Behance project came up for these searches.");
+  const raw = parseJson<unknown>(
+    await askText(
+      c.env,
+      proposalInstruction({
+        client: client.name,
+        request: d.brief,
+        count: d.count,
+        products,
+        brand: { style: client.style, tone: client.tone, dos: client.dos, donts: client.donts, colours: paletteOf(client) },
+        refs,
+        avoid: d.avoid,
+        language: (["ar", "en", "both"].includes(client.language) ? client.language : "ar") as "ar" | "en" | "both",
+      }),
+      PROPOSAL_SCHEMA,
+      got.map((x) => ({ bytes: x.bytes, mime: x.mime })),
+    ),
+  );
+  const proposal = parseProposal(raw, { request: d.brief, count: d.count, refs, at: now(), notes });
+  if (!proposal.ideas.length) throw new StudioError("No idea came back this time. Send the request again.", 502);
+  return c.json({ ok: true, proposal, searches: q });
+});
+
 postRoutes.post("/campaign/draft", async (c) => {
   const form = await c.req.formData();
   const batchId = String(form.get("batch") ?? "");
