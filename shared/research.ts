@@ -218,6 +218,7 @@ export function proposalInstruction(r: {
       ? `THE BRAND'S PRODUCT PHOTOS (use the exact names; one product per idea; no product twice before every product the request names has appeared; when the request names the products, use exactly those):\n${r.products.slice(0, 70).map((p) => `- ${p.name}${p.note ? ` — ${p.note.slice(0, 160)}` : ""}`).join("\n")}`
       : 'The brand has no product photo yet: write "product" as the request names it.',
     creativeStandard({ sellsTextiles: sells }),
+    "PRODUCT TRUTH: a product is shown exactly as its note describes it. An idea never adds a topping, sauce, filling, garnish or side that the note does not name (no marshmallows, cream, coconut, nuts, gold leaf or biscuits of your own), and the ingredients it stages around a product are only the ones its name or note gives. THE LOGO is added by the studio afterwards: no idea draws the brand's logo, mark or name into the scene, as a shadow, a trace, a cut-out, an engraving or a shape in the light, and no idea rests on one repeated trick: across the feed no two ideas share their device.",
     r.brand.colours?.length ? `THE BRAND'S COLOURS: ${r.brand.colours.slice(0, 8).join(", ")}. Every "background" is one of them, or a colour the request names.` : "",
     r.brand.style?.trim() ? `BRAND STYLE: ${r.brand.style.trim().slice(0, 400)}` : "",
     r.brand.tone?.trim() ? `TONE: ${r.brand.tone.trim().slice(0, 300)}` : "",

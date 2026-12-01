@@ -142,6 +142,9 @@ describe("creative research", () => {
     expect(t).toContain("2. Behance: Cafe campaign");
     expect(t).toContain("3. Higgsfield: Paint Puddle");
     expect(t).toContain("Borrow mechanics, never pictures");
+    // Seen on the first live run (1 Dec 2026): marshmallows and coconut nobody sells, and an insurer's logo drawn as a shadow in all nine posts.
+    expect(t).toContain("An idea never adds a topping");
+    expect(t).toContain("no idea draws the brand's logo");
     expect(t).toContain("THE CREATIVE STANDARD");
     expect(t).toContain("ALREADY PROPOSED AND TURNED DOWN");
     expect(t).toContain("- Sahlab: Macro — a spoon");
