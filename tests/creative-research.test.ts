@@ -27,6 +27,9 @@ describe("the creative standard", () => {
     expect(t).toContain("THE IDEA COMES OUT OF THE PRODUCT");
     for (const m of IDEA_MECHANICS) expect(t).toContain(`· ${m.name}:`);
     expect(t).toContain("where the brief is specific the brief wins");
+    // A service brand (insurance, a bank) gets ideas too: an object that plays the product's part, never stock scenes.
+    expect(t).toContain("A SERVICE HAS NO OBJECT TO SHOW");
+    expect(t).toContain("no handshakes");
   });
 
   it("keeps clothing and fabric out of a food brand's pictures, the fault of 1 Dec 2026", () => {
